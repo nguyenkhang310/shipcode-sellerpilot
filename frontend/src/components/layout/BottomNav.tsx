@@ -1,3 +1,4 @@
+import { useLanguage } from '../../app/Language';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import * as Haptics from 'expo-haptics';
 import { memo, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -13,11 +14,11 @@ import { ASSISTANT_BUTTON_SIZE, DOCK_BAR_TOP, DOCK_HEIGHT, dockBottomInset, dock
 const SELLERPILOT_TAB_LOGO = require('../../../assets/sellerpilot-tab-logo.png');
 
 export type MainTab = 'home' | 'products' | 'assistant' | 'orders' | 'shop';
-const ITEMS = [
-  { key: 'home', label: 'Quản lý', icon: 'overview' },
-  { key: 'products', label: 'Sản phẩm', icon: 'products' },
+const itemsFor = (t: ReturnType<typeof useLanguage>) => [
+  { key: 'home', label: t('Quản lý', 'Home'), icon: 'overview' },
+  { key: 'products', label: t('Sản phẩm', 'Products'), icon: 'products' },
   { key: 'assistant', label: 'SellerPilot', icon: 'assistant' },
-  { key: 'orders', label: 'Đơn hàng', icon: 'orders' },
+  { key: 'orders', label: t('Đơn hàng', 'Orders'), icon: 'orders' },
   { key: 'shop', label: 'Shop', icon: 'shop' },
 ] as const;
 
@@ -28,6 +29,8 @@ function TabFeedback({ children, raised = false, ...props }: PressableProps & { 
 }
 
 export const BottomNav = memo(function BottomNav({ tab, onTab, reduceMotion = false }: { tab: MainTab; onTab: (tab: MainTab) => void; reduceMotion?: boolean }) {
+  const t = useLanguage();
+  const ITEMS = itemsFor(t);
   const { ui, isDark, BRAND } = useTheme();
   const insets = useSafeAreaInsets();
   const viewport = useWindowDimensions();

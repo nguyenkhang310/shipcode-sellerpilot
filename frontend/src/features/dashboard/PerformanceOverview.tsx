@@ -1,3 +1,4 @@
+import { useLanguage } from '../../app/Language';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ManagementData } from '../../api/types';
@@ -15,6 +16,7 @@ type Props = {
 
 /** Period-bound values stay inside one stable layout, including pending/error states. */
 export function PerformanceOverview({ data, days, selectedDate, loading, refreshing, error, onOpen }: Props) {
+  const t = useLanguage();
   const { IOS, isDark, BRAND } = useTheme();
   const ready = matchesPeriod(data, days, selectedDate);
   const muted = isDark ? '#ADB6C3' : '#626D7C';
@@ -24,18 +26,18 @@ export function PerformanceOverview({ data, days, selectedDate, loading, refresh
   const changeInk = change !== null && change < 0 ? (isDark ? '#F0B1A8' : '#A54238') : (isDark ? '#A2D9BC' : '#287251');
   const shown = (value: number | undefined, currency = false) => ready && value !== undefined ? currency ? money(value) : count(value) : '—';
   const metrics = [
-    { label: 'Đơn hợp lệ', value: shown(data.order_count), testID: 'dashboard-order-count', status: undefined },
-    { label: 'Trung bình mỗi đơn', value: shown(data.average_order_vnd, true), testID: 'dashboard-average-order', status: undefined },
+    { label: t('Đơn hợp lệ', 'Valid orders'), value: shown(data.order_count), testID: 'dashboard-order-count', status: undefined },
+    { label: t('Trung bình mỗi đơn', 'Average order'), value: shown(data.average_order_vnd, true), testID: 'dashboard-average-order', status: undefined },
   ];
   return <View testID="period-summary" accessibilityLabel={ready ? `Số liệu ${selectedDate || days + " ngày"}` : `${loading ? 'Đang tải' : 'Chưa có'} số liệu ${selectedDate || days + " ngày"}`}>
     <View style={s.headline}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><View style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: BRAND.orange }} /><Text style={[s.overline, { color: muted }]}>GIÁ TRỊ ĐƠN HÀNG</Text></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><View style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: BRAND.orange }} /><Text style={[s.overline, { color: muted }]}>{t('GIÁ TRỊ ĐƠN HÀNG', 'ORDER VALUE')}</Text></View>
       <OrderValue value={shown(data.order_value_vnd)} colour={IOS.label} muted={muted} />
       <View style={s.comparison}>
         <View style={s.delta}>
           {change !== null ? <><Ionicons name={change >= 0 ? 'trending-up-outline' : 'trending-down-outline'} size={16} color={changeInk} /><Text style={[s.deltaText, { color: changeInk }]}>{change > 0 ? '+' : ''}{change}%</Text></> : <Text style={[s.note, { color: muted }]}>—</Text>}
         </View>
-        <Text numberOfLines={2} style={[s.note, { color: muted, flex: 1 }]}>{ready ? change !== null ? 'So với cùng thời lượng kỳ trước' : 'Chưa có dữ liệu kỳ trước để so sánh' : 'Đang chờ số liệu kỳ này'}</Text>
+        <Text numberOfLines={2} style={[s.note, { color: muted, flex: 1 }]}>{ready ? change !== null ? t('So với cùng thời lượng kỳ trước', 'Compared with the previous period') : t('Chưa có dữ liệu kỳ trước để so sánh', 'No prior period available') : t('Đang chờ số liệu kỳ này', 'Waiting for data')}</Text>
       </View>
     </View>
     <View style={[s.metrics, { borderTopColor: line, borderBottomColor: line }]}>{metrics.map((metric, index) => <Pressable key={metric.label} accessibilityRole="button" onPress={() => onOpen({ kind: 'orders', status: metric.status })} style={({ pressed }) => [s.metric, index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderColor: line, paddingLeft: 18 }, { opacity: pressed ? .65 : 1 }]}>
@@ -43,16 +45,16 @@ export function PerformanceOverview({ data, days, selectedDate, loading, refresh
       <View style={s.metricValueRow}><MetricValue testID={metric.testID} value={metric.value} colour={IOS.label} /><Ionicons name="arrow-forward" size={14} color={muted} /></View>
     </Pressable>)}</View>
     <View style={[s.chart, { backgroundColor: IOS.card, borderColor: line }]}>
-      <View style={s.chartTitleRow}><View style={{ flex: 1 }}><Text style={[s.chartTitle, { color: IOS.label }]}>Diễn biến đơn hàng</Text><Text style={[s.note, { color: muted, marginTop: 3 }]}>Giá trị theo thời điểm đặt đơn</Text></View></View>
+      <View style={s.chartTitleRow}><View style={{ flex: 1 }}><Text style={[s.chartTitle, { color: IOS.label }]}>{t('Diễn biến đơn hàng', 'Order trends')}</Text><Text style={[s.note, { color: muted, marginTop: 3 }]}>{t('Giá trị theo thời điểm đặt đơn', 'Order value by time placed')}</Text></View></View>
       <SalesTrend data={data} days={days} selectedDate={selectedDate} pending={!ready} />
       <View style={[s.ledger, { borderColor: line }]}>
-        <Pressable accessibilityRole="button" onPress={() => onOpen({ kind: 'orders', status: 'delivered' })} style={s.ledgerItem}><View style={s.ledgerLabel}><View style={[s.dot, { backgroundColor: isDark ? '#86B5A0' : '#4C816B' }]} /><Text style={[s.note, { color: muted, flex: 1 }]}>Giá trị đã giao</Text></View><MetricValue testID="dashboard-delivered-value" value={shown(data.delivered_value_vnd, true)} colour={IOS.label} size={18} /></Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onOpen({ kind: 'orders', status: 'cancelled' })} style={[s.ledgerItem, { paddingLeft: 16, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: line }]}><View style={s.ledgerLabel}><View style={[s.dot, { backgroundColor: isDark ? '#B2B8C3' : '#9099A6' }]} /><Text style={[s.note, { color: muted, flex: 1 }]}>Đơn đã hủy</Text></View><MetricValue value={shown(data.order_status_counts?.cancelled)} colour={IOS.label} size={18} /></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => onOpen({ kind: 'orders', status: 'delivered' })} style={s.ledgerItem}><View style={s.ledgerLabel}><View style={[s.dot, { backgroundColor: isDark ? '#86B5A0' : '#4C816B' }]} /><Text style={[s.note, { color: muted, flex: 1 }]}>{t('Giá trị đã giao', 'Delivered value')}</Text></View><MetricValue testID="dashboard-delivered-value" value={shown(data.delivered_value_vnd, true)} colour={IOS.label} size={18} /></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => onOpen({ kind: 'orders', status: 'cancelled' })} style={[s.ledgerItem, { paddingLeft: 16, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: line }]}><View style={s.ledgerLabel}><View style={[s.dot, { backgroundColor: isDark ? '#B2B8C3' : '#9099A6' }]} /><Text style={[s.note, { color: muted, flex: 1 }]}>{t('Đơn đã hủy', 'Cancelled')}</Text></View><MetricValue value={shown(data.order_status_counts?.cancelled)} colour={IOS.label} size={18} /></Pressable>
       </View>
     </View>
     <View style={s.status}>
       {loading && !refreshing ? <ActivityIndicator testID="period-loading" size="small" color={accent} /> : <Ionicons name={error ? 'alert-circle-outline' : 'information-circle-outline'} size={14} color={error ? IOS.red : muted} />}
-      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[s.note, { color: error ? IOS.red : muted, flex: 1 }]}>{error || (loading ? 'Đang lấy số liệu kỳ này…' : 'Đơn hợp lệ không gồm đơn hủy / hoàn.')}</Text>
+      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[s.note, { color: error ? IOS.red : muted, flex: 1 }]}>{error || (loading ? t('Đang lấy số liệu kỳ này…', 'Loading metrics…') : t('Đơn hợp lệ không gồm đơn hủy / hoàn.', 'Excludes cancelled and returned orders.'))}</Text>
     </View>
   </View>;
 }

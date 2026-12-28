@@ -1,3 +1,4 @@
+import { LanguageProvider } from './app/Language';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
@@ -40,9 +41,9 @@ export default function App() {
 
   return (
     <SafeAreaProvider><ThemeProvider darkMode={darkMode} desktop={isShopeeExtension()}>
-      {isShopeeExtension() ? <ExtensionShell /> : <AuthProvider><AuthGate><LivePreferencesProvider>
+      {isShopeeExtension() ? <ExtensionShell /> : <LanguageProvider><AuthProvider><AuthGate><LivePreferencesProvider>
         <AppShell darkMode={darkMode} onDarkModeChange={changeDarkMode} />
-      </LivePreferencesProvider></AuthGate></AuthProvider>}
+      </LivePreferencesProvider></AuthGate></AuthProvider></LanguageProvider>}
     </ThemeProvider></SafeAreaProvider>
   );
 }

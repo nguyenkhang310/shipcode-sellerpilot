@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 
 from app.api.v1.endpoints.seller_tools import get_shop, shop_error
 from app.integrations import management
+from app.services.daily_plan import daily_plan
 from app.integrations.ute_mall import ShopDatabaseError, UTEMallRepository
 from app.integrations.ute_mall import ShopItemNotFoundError
 from app.integrations.order_management import order_detail, update_order, OrderConflictError
@@ -23,7 +24,9 @@ def dashboard(days: int | None = Query(None), date: CalendarDate | None = Query(
     if days not in (1, 7, 30):
         raise HTTPException(422, detail="Chọn khoảng 1, 7 hoặc 30 ngày.")
     try:
-        return {"data": management.dashboard(shop, days, date)}
+        data = management.dashboard(shop, days, date)
+        data['daily_plan'] = daily_plan(shop, data['tasks'])
+        return {"data": data}
     except ShopDatabaseError as error:
         raise shop_error(error) from error
 

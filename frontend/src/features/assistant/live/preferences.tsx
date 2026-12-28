@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../app/Language';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -49,6 +50,7 @@ export function LivePreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 export function LiveVoiceSettings() {
+  const t = useLanguage();
   const preferences = useLivePreferences();
   const { ui, IOS, BRAND } = useTheme();
   if (!preferences) return null;
@@ -74,9 +76,9 @@ export function LiveVoiceSettings() {
   }
   return <View style={ui.listCard} testID="live-voice-settings">
     <View style={ui.row}><SystemIcon name="mic-outline" size={21} color={BRAND.navy} />
-      <Text accessibilityRole="header" style={ui.listTitle}>Giọng trợ lý</Text>
+      <Text accessibilityRole="header" style={ui.listTitle}>{t('Giọng trợ lý', 'Assistant voice')}</Text>
     </View>
-    {choices('language', 'Ngôn ngữ trò chuyện Live', [['vi', 'Tiếng Việt'], ['en', 'English']])}
-    {choices('voice', value.language === 'vi' ? 'Giọng tiếng Việt' : 'Giọng tiếng Anh', [['male', 'Nam'], ['female', 'Nữ']])}
+    {choices('language', t('Ngôn ngữ trò chuyện Live', 'Live conversation language'), [['vi', 'Tiếng Việt'], ['en', 'English']])}
+    {choices('voice', value.language === 'vi' ? t('Giọng tiếng Việt', 'Vietnamese voice') : t('Giọng tiếng Anh', 'English voice'), [['male', t('Nam', 'Male')], ['female', t('Nữ', 'Female')]])}
   </View>;
 }

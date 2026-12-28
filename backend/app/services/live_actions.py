@@ -25,6 +25,7 @@ from app.services.conversations import recent_runs
 from app.services.live_language import copy_choice, listing_opening, spoken_listing_name
 from app.services.live_shop import strategy_summary
 from app.services.product_archive_chat import archive_target_reply
+from app.services.ai.guardrails import validate_tool_execution
 from app.services.product_drafts import (
     SELLER_WRITES_COPY, ProductDraftConflictError, ProductDraftNotFoundError, cancel_product_draft,
     draft_stored_images, draft_to_dict, get_active_draft, get_product_draft, has_copy_offer, publish_product_draft,
@@ -360,6 +361,11 @@ class LiveActions:
             return {'accepted': False, 'message': self.pending.message if self.pending else
                     'Mình cần đọc lại yêu cầu trước và nghe bạn xác nhận ở lượt tiếp theo.'}
         pending, reject = decision
+        if not reject:
+            allowed, reason = validate_tool_execution(
+                pending.kind, pending.value, confirmed_by_user=bool(pending.armed and finished and not self.history.unclear))
+            if not allowed:
+                return {'accepted': False, 'message': reason}
         self.pending = None
         try:
             async with self.manager.execution:

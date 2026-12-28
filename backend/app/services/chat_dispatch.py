@@ -16,6 +16,7 @@ from app.integrations.ute_mall import ShopDatabaseError, UTEMallRepository
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.services.advisor import is_forget_request
 from app.services.business_advisor import planning_request
+from app.services.daily_plan import is_daily_request
 from app.services.chat import handle_chat, is_casual_message
 from app.services.order_assistant import is_order_question
 from app.services.conversations import contextual_read, conversation_memory, recent_runs, history_messages
@@ -54,7 +55,7 @@ async def dispatch_chat(payload: ChatRequest, session: Session, shop: UTEMallRep
         if not known_read and (active_draft is not None or edit or archive_target_reply(payload.message, previous)):
             memory, _ = conversation_memory(session, shop, conversation_id)
             known_read = contextual_read(payload.message, memory, today=today)
-        if known_read and not quantity_reply:
+        if is_daily_request(payload.message) or (known_read and not quantity_reply):
             return ChatResponse(data=await handle_chat(session, shop, provider,
                 message=payload.message, conversation_id=conversation_id))
         if is_product_archive_request(payload.message) or archive_target_reply(payload.message, previous):

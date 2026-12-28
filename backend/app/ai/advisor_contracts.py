@@ -41,3 +41,9 @@ class AdvicePreparation(BaseModel):
     model_config = ConfigDict(extra='forbid')
     extraction: AdviceExtraction
     answer: str | None = Field(default=None, min_length=1, max_length=12000)
+
+
+class DailyTools(BaseModel):
+    """Only these read operations may be requested by the daily planner."""
+    model_config = ConfigDict(extra='forbid')
+    tools: list[Literal['orders', 'inventory', 'reviews']] = Field(min_length=1, max_length=3)

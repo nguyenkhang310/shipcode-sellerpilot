@@ -1,3 +1,4 @@
+import { LanguageSwitch, useLanguage } from '../../app/Language';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView,
@@ -11,6 +12,7 @@ import { useReducedMotion } from '../../components/layout/useReducedMotion';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 
 export function LoginScreen({ locked: lockedMode, revealed = true }: { locked?: boolean; revealed?: boolean }) {
+  const t = useLanguage();
   const auth = useAuth()!;
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -39,8 +41,8 @@ export function LoginScreen({ locked: lockedMode, revealed = true }: { locked?: 
 
   const loginInvalid = submitted && !login.trim();
   const passwordInvalid = submitted && !password;
-  const error = loginInvalid ? 'Nhập email hoặc tên đăng nhập của bạn.'
-    : passwordInvalid ? 'Nhập mật khẩu của bạn.' : !hideServerError ? auth.error : '';
+  const error = loginInvalid ? t('Nhập email hoặc tên đăng nhập của bạn.', 'Enter your email or username.')
+    : passwordInvalid ? t('Nhập mật khẩu của bạn.', 'Enter your password.') : !hideServerError ? auth.error : '';
   const submit = () => {
     setSubmitted(true); setHideServerError(false);
     if (login.trim() && password && !auth.busy) void auth.signIn(login, password);
@@ -61,15 +63,15 @@ export function LoginScreen({ locked: lockedMode, revealed = true }: { locked?: 
             transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] }]}>
             <View style={s.brand}>
               <BrandLogo size={54} />
-              <Text style={s.wordmark}>SellerPilot</Text>
+              <Text style={s.wordmark}>SellerPilot</Text><LanguageSwitch />
             </View>
-            <Text accessibilityRole="header" style={s.title}>Chào mừng trở lại.</Text>
-            <Text style={s.subtitle}>{locked ? 'Mở khóa để tiếp tục công việc của bạn.' : 'Đăng nhập để tiếp tục công việc của bạn.'}</Text>
+            <Text accessibilityRole="header" style={s.title}>{t('Chào mừng trở lại.', 'Welcome back.')}</Text>
+            <Text style={s.subtitle}>{locked ? t('Mở khóa để tiếp tục công việc của bạn.', 'Unlock to continue.') : t('Đăng nhập để tiếp tục công việc của bạn.', 'Sign in to continue.')}</Text>
           </Animated.View>
           <Animated.View style={[s.formColumn, { paddingHorizontal: width < 360 ? 24 : 30,
             paddingBottom: Math.max(insets.bottom + 20, 28), opacity: entrance,
             transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [32, 0] }) }] }]}>
-            <View style={s.formHeader}><Text style={s.formTitle}>{locked ? 'Mở khóa tài khoản' : 'Đăng nhập'}</Text><View style={s.formAccent} /></View>
+            <View style={s.formHeader}><Text style={s.formTitle}>{locked ? t('Mở khóa tài khoản', 'Unlock account') : t('Đăng nhập', 'Sign in')}</Text><View style={s.formAccent} /></View>
             <View>
               {locked ? (
                 <>
@@ -79,42 +81,42 @@ export function LoginScreen({ locked: lockedMode, revealed = true }: { locked?: 
                   <LoginSubmit label={'Mở khóa bằng ' + auth.capability.label} busy={auth.busy} success={success}
                     disabled={!auth.capability.available} onPress={() => void auth.unlock()} />
                   <Pressable accessibilityRole="button" disabled={auth.busy} onPress={auth.usePassword} style={s.secondaryAction}>
-                    <Text style={s.link}>Dùng mật khẩu tài khoản</Text>
+                    <Text style={s.link}>{t('Dùng mật khẩu tài khoản', 'Use password')}</Text>
                   </Pressable>
                 </>
               ) : (
                 <>
                   <View style={s.field}>
-                    <Text style={s.label}>Email hoặc tên đăng nhập</Text>
+                    <Text style={s.label}>{t('Email hoặc tên đăng nhập', 'Email or username')}</Text>
                     <View style={[s.inputBox, focused === 'login' && s.focused, loginInvalid && s.invalid]}>
-                      <TextInput accessibilityLabel="Email hoặc tên đăng nhập" value={login} editable={!auth.busy && !success}
+                      <TextInput accessibilityLabel={t('Email hoặc tên đăng nhập', 'Email or username')} value={login} editable={!auth.busy && !success}
                         onChangeText={value => { setLogin(value); edit(); }} onFocus={() => setFocused('login')} onBlur={() => setFocused(null)}
-                        placeholder="Tên tài khoản của bạn" placeholderTextColor={'#777C85'}
+                        placeholder={t('Tên tài khoản của bạn', 'Your username')} placeholderTextColor={'#777C85'}
                         autoComplete="username" textContentType="username" autoCapitalize="none" autoCorrect={false}
                         maxLength={180} returnKeyType="next" onSubmitEditing={() => passwordInput.current?.focus()} style={s.input} />
                     </View>
                   </View>
                   <View style={s.field}>
-                    <Text style={s.label}>Mật khẩu</Text>
+                    <Text style={s.label}>{t('Mật khẩu', 'Password')}</Text>
                     <View style={[s.inputBox, focused === 'password' && s.focused, passwordInvalid && s.invalid]}>
-                      <TextInput ref={passwordInput} accessibilityLabel="Mật khẩu" value={password} editable={!auth.busy && !success}
+                      <TextInput ref={passwordInput} accessibilityLabel={t('Mật khẩu', 'Password')} value={password} editable={!auth.busy && !success}
                         onChangeText={value => { setPassword(value); edit(); }} onFocus={() => setFocused('password')} onBlur={() => setFocused(null)}
-                        placeholder="Nhập mật khẩu" placeholderTextColor={'#777C85'}
+                        placeholder={t('Nhập mật khẩu', 'Enter password')} placeholderTextColor={'#777C85'}
                         autoComplete="current-password" textContentType="password" secureTextEntry={success || !visible}
                         autoCapitalize="none" autoCorrect={false} maxLength={256} returnKeyType="go" onSubmitEditing={submit} style={s.input} />
-                      <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      <Pressable accessibilityRole="button" accessibilityLabel={visible ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')}
                         onPress={() => setVisible(value => !value)} style={s.eye}>
                         <Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={21} color={'#606772'} />
                       </Pressable>
                     </View>
                   </View>
                   {error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : null}
-                  <Pressable accessibilityRole="button" accessibilityLabel="Trợ giúp đăng nhập" accessibilityState={{ expanded: help }}
+                  <Pressable accessibilityRole="button" accessibilityLabel={t('Trợ giúp đăng nhập', 'Sign-in help')} accessibilityState={{ expanded: help }}
                     onPress={() => setHelp(value => !value)} style={({ pressed }) => [s.helpAction, pressed && s.pressed]}>
-                    <Text style={s.link}>Quên mật khẩu?</Text>
+                    <Text style={s.link}>{t('Quên mật khẩu?', 'Forgot password?')}</Text>
                   </Pressable>
-                  {help ? <View style={s.help}><Text style={s.helpText}>Dùng tài khoản SellerPilot của shop nội bộ. Nếu quên mật khẩu, liên hệ người quản lý hệ thống để khôi phục. Đây chưa phải bước đăng nhập hoặc cấp quyền Shopee.</Text></View> : null}
-                  <LoginSubmit label="Đăng nhập" busy={auth.busy} success={success} onPress={submit} />
+                  {help ? <View style={s.help}><Text style={s.helpText}>{t('Dùng tài khoản SellerPilot của shop nội bộ. Nếu quên mật khẩu, liên hệ người quản lý hệ thống để khôi phục. Đây chưa phải bước đăng nhập hoặc cấp quyền Shopee.', 'Use your internal SellerPilot account. Contact your administrator to reset your password. This does not grant Shopee access.')}</Text></View> : null}
+                  <LoginSubmit label={t('Đăng nhập', 'Sign in')} busy={auth.busy} success={success} onPress={submit} />
                   {auth.biometric && auth.capability.available && Platform.OS !== 'web' ? (
                     <Pressable accessibilityRole="button" accessibilityLabel={'Đăng nhập bằng ' + auth.capability.label}
                       disabled={auth.busy} onPress={() => void auth.unlock()} style={s.secondaryAction}>

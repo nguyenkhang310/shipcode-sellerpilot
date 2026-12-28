@@ -61,6 +61,10 @@ def decide_product_edit(session,shop,proposal_id,*,approve):
     if proposal.status not in (('pending','executing') if approve else ('pending',)):
         raise ProposalConflictError('Đề xuất đã được xử lý hoặc dữ liệu đã thay đổi.')
     if approve:
+        from app.services.ai.guardrails import validate_tool_execution
+        allowed, reason = validate_tool_execution('edit', {'proposal_id': proposal_id}, confirmed_by_user=approve)
+        if not allowed:
+            raise ProposalConflictError(reason)
         proposal.status = 'executing'
         session.commit()
         try:

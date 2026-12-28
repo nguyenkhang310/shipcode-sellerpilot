@@ -1,3 +1,4 @@
+import { useLanguage } from '../../app/Language';
 import { ProtectedImage } from '../../components/ui/ProtectedImage';
 import { dockContentInset } from '../../components/layout/dockGeometry';
 import { SystemIcon } from '../../components/ui/SystemIcon';
@@ -40,10 +41,10 @@ const INPUT_LINE_HEIGHT = 23;
 const INPUT_VERTICAL_PADDING = 21;
 const STORAGE_BASE = 'sellerpilot:conversation:' + (inExtension() ? location.origin + ':' + new URLSearchParams(location.search).get('scope') : API_URL);
 const PROMPTS = [
-  { icon: 'trend', title: 'Hôm nay shop thế nào?', message: 'Hôm nay shop có bao nhiêu đơn và giá trị đơn hàng bao nhiêu?' },
-  { icon: 'inventory', title: 'Kiểm tra hàng sắp hết', message: 'Những sản phẩm nào sắp hết hàng?' },
-  { icon: 'search', title: 'Tìm sản phẩm trong shop', message: 'Shop đang có những sản phẩm nào?' },
-  { icon: 'plan', title: 'Lập kế hoạch cho shop', message: 'Phân tích số liệu 7 ngày qua và lập kế hoạch kinh doanh 7 ngày tới. Chọn sản phẩm ưu tiên, lịch hành động, ý tưởng video TikTok và cách đo kết quả.' },
+  { icon: 'trend', english: 'Store performance', title: 'Hôm nay shop thế nào?', message: 'Hôm nay shop có bao nhiêu đơn và giá trị đơn hàng bao nhiêu?' },
+  { icon: 'inventory', english: 'Check low stock', title: 'Kiểm tra hàng sắp hết', message: 'Những sản phẩm nào sắp hết hàng?' },
+  { icon: 'search', english: 'Find products', title: 'Tìm sản phẩm trong shop', message: 'Shop đang có những sản phẩm nào?' },
+  { icon: 'plan', english: 'Plan the week', title: 'Lập kế hoạch cho shop', message: 'Phân tích số liệu 7 ngày qua và lập kế hoạch kinh doanh 7 ngày tới. Chọn sản phẩm ưu tiên, lịch hành động, ý tưởng video TikTok và cách đo kết quả.' },
 ] as const;
 const readableError = (e: unknown) => e instanceof ApiError
   ? e.code === 'active_product_draft' ? 'Máy chủ đang dùng luồng nhận ảnh cũ. Cần khởi động lại backend để nhận ảnh bổ sung; ảnh và lời nhắn của bạn vẫn được giữ.' : e.message
@@ -56,6 +57,7 @@ const fallbackLabel = (reason: ChatData['fallback_reason']) => reason === 'inval
   : reason === 'provider_rejected' ? 'Dịch vụ AI từ chối yêu cầu' : 'Chế độ cơ bản';
 
 export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () => void; onToast?: (message: string) => void; keyboardVisible?: boolean; reduceMotion?: boolean; active?: boolean }>(function AssistantChat({ onShopChanged, onToast, keyboardVisible = false, reduceMotion = false, active = true }, ref) {
+  const t = useLanguage();
   const { ui, IOS, BRAND, desktop } = useTheme();
   const extensionPanel = inExtension();
   const auth = useAuth();
@@ -286,7 +288,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     if (Platform.OS === 'web') {
       if (window.confirm('Xóa cuộc trò chuyện này? Không thể khôi phục.')) void removeHistory(item);
     } else Alert.alert('Xóa cuộc trò chuyện?', 'Không thể khôi phục lịch sử này.', [
-      { text: 'Hủy', style: 'cancel' }, { text: 'Xóa', style: 'destructive', onPress: () => void removeHistory(item) },
+      { text: t('Hủy', 'Cancel'), style: 'cancel' }, { text: 'Xóa', style: 'destructive', onPress: () => void removeHistory(item) },
     ]);
   }
   async function send(value = draft, retry = false) {
@@ -616,7 +618,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     const proposal = message.response?.product_edit_proposal;
     return proposal ? [[proposal.id, message.id] as const] : [];
   })), [messages]);
-  const proposalLabel = { approved: 'Đã cập nhật trên shop', rejected: 'Đã bỏ qua · Giá giữ nguyên', conflict: 'Giá đã thay đổi · Cần tạo đề xuất mới', pending: 'Chờ xác nhận' };
+  const proposalLabel = { approved: 'Đã cập nhật trên shop', rejected: 'Đã bỏ qua · Giá giữ nguyên', conflict: 'Giá đã thay đổi · Cần tạo đề xuất mới', pending: t('Chờ xác nhận', 'Pending') };
 
   return <View style={ui.chat}>
     <ScrollView ref={scroll} testID="chat-scroll" style={{ flex: 1 }} automaticallyAdjustKeyboardInsets={false} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
@@ -657,10 +659,18 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         <Text accessibilityRole="header" style={[ui.listTitle, { marginTop: 14 }]}>SellerPilot Live</Text>
       </Animated.View> : null}
       {!hasThread && !restoring && !liveOpen ? <>
-        <View style={ui.welcome}><BrandLogo size={desktop ? 40 : keyboardVisible ? 40 : 56} /><Text accessibilityRole="header" style={[ui.welcomeTitle, { marginTop: desktop ? 16 : compact ? 16 : 24 }, !desktop && compact && { fontSize: 28, lineHeight: 36 }, keyboardVisible && { fontSize: 23, lineHeight: 30, letterSpacing: -.6 }]}>Mình giúp gì{ '\n' }cho shop hôm nay?</Text></View>
-        {!keyboardVisible ? <View style={[ui.promptGrid, compact && { marginTop: 22 }]}>{PROMPTS.map(prompt => <Pressable key={prompt.title} accessibilityRole="button" accessibilityLabel={prompt.title} onPress={() => void send(prompt.message)} style={({ pressed }) => [ui.prompt, !desktop && compact && { minHeight: 84, padding: 12, gap: 8 }, pressed && { opacity: .65 }]}><InterfaceIcon name={prompt.icon} size={desktop ? 18 : compact ? 20 : 22} color={BRAND.navy} /><Text style={ui.promptText}>{prompt.title}</Text></Pressable>)}</View> : null}
+        <View style={ui.welcome}><BrandLogo size={desktop ? 40 : keyboardVisible ? 40 : 56} /><Text accessibilityRole="header" style={[ui.welcomeTitle, { marginTop: desktop ? 16 : compact ? 16 : 24 }, !desktop && compact && { fontSize: 28, lineHeight: 36 }, keyboardVisible && { fontSize: 23, lineHeight: 30, letterSpacing: -.6 }]}>{t('Mình giúp gì\ncho shop hôm nay?', 'How can I help\nyour store today?')}</Text></View>
+        {!keyboardVisible ? <View style={[ui.promptGrid, compact && { marginTop: 22 }]}>{PROMPTS.map(prompt => <Pressable key={t(prompt.title, prompt.english)} accessibilityRole="button" accessibilityLabel={t(prompt.title, prompt.english)} onPress={() => void send(prompt.message)} style={({ pressed }) => [ui.prompt, !desktop && compact && { minHeight: 84, padding: 12, gap: 8 }, pressed && { opacity: .65 }]}><InterfaceIcon name={prompt.icon} size={desktop ? 18 : compact ? 20 : 22} color={BRAND.navy} /><Text style={ui.promptText}>{t(prompt.title, prompt.english)}</Text></Pressable>)}</View> : null}
+        {!keyboardVisible && <Pressable accessibilityRole="button" style={ui.secondaryButton}
+          onPress={() => void send(t('Việc buổi sáng', 'Daily plan'))}>
+          <Text style={ui.secondaryText}>{t('Lập kế hoạch hôm nay', 'Prepare daily plan')}</Text>
+        </Pressable>}
+        {!keyboardVisible && <Text style={[ui.caption, {textAlign: 'center', marginVertical: 10}]}>
+          {t('AI có thể nhận ảnh và âm thanh Live. Tránh gửi thông tin riêng tư.',
+            'AI may receive photos and Live audio. Avoid sharing personal details.')}
+        </Text>}
       </> : null}
-      {restoring ? <View style={ui.thinking}><ActivityIndicator color={BRAND.navy} /><Text style={ui.thinkingText}>Đang mở hội thoại…</Text></View> : <View style={ui.thread} onLayout={event => { threadTop.current = event.nativeEvent.layout.y; }}>
+      {restoring ? <View style={ui.thinking}><ActivityIndicator color={BRAND.navy} /><Text style={ui.thinkingText}>{t('Đang mở hội thoại…', 'Opening conversation…')}</Text></View> : <View style={ui.thread} onLayout={event => { threadTop.current = event.nativeEvent.layout.y; }}>
         {threadMessages.map(message => {
           if (message.role === 'user') {
             const images = message.imageUris ?? [];
@@ -715,7 +725,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         })}
       </View>}
       {busy ? <TypingIndicator active={active} /> : null}
-      {error ? <View accessibilityLiveRegion="polite" style={ui.errorCard}><Text style={ui.error}>{error}</Text>{failedMessage ? <Pressable accessibilityRole="button" accessibilityLabel="Thử lại" disabled={busy} onPress={() => void send(failedMessage, true)} style={ui.secondaryButton}><SystemIcon name="refresh" color={BRAND.navy} size={17} /><Text style={ui.secondaryText}>Thử lại</Text></Pressable> : null}{pendingChat.current && !busy ? <Pressable accessibilityRole="button" accessibilityLabel="Dừng yêu cầu" onPress={() => void stop()} style={ui.secondaryButton}><Text style={ui.secondaryText}>Dừng yêu cầu</Text></Pressable> : null}</View> : null}
+      {error ? <View accessibilityLiveRegion="polite" style={ui.errorCard}><Text style={ui.error}>{error}</Text>{failedMessage ? <Pressable accessibilityRole="button" accessibilityLabel={t('Thử lại', 'Retry')} disabled={busy} onPress={() => void send(failedMessage, true)} style={ui.secondaryButton}><SystemIcon name="refresh" color={BRAND.navy} size={17} /><Text style={ui.secondaryText}>{t('Thử lại', 'Retry')}</Text></Pressable> : null}{pendingChat.current && !busy ? <Pressable accessibilityRole="button" accessibilityLabel="Dừng yêu cầu" onPress={() => void stop()} style={ui.secondaryButton}><Text style={ui.secondaryText}>Dừng yêu cầu</Text></Pressable> : null}</View> : null}
       {!liveOpen && !busy && !restoring && !keyboardVisible && last?.response?.suggestions?.length ? <ScrollView testID="chat-follow-ups" horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, height: Math.ceil(48 * fontScale + 28), maxHeight: Math.ceil(48 * fontScale + 28), marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingBottom: 2, alignItems: 'center' }}>{last.response.suggestions.slice(0, 3).map(suggestion => <Pressable key={suggestion} accessibilityRole="button" onPress={() => void send(suggestion)} style={[ui.followUp, { minHeight: 44, maxWidth: 260, paddingVertical: 10 }]}><Text numberOfLines={2} style={[ui.followUpText, { flex: 0, flexShrink: 1 }]}>{suggestion}</Text><SystemIcon name="arrow-up-outline" size={15} color={BRAND.navy} /></Pressable>)}</ScrollView> : null}
     </ScrollView>
     {showLatest && hasThread ? <Pressable accessibilityRole="button" accessibilityLabel="Cuộn đến tin nhắn mới nhất" onPress={goBottom} style={[ui.circleButton, { position: 'absolute', right: 22, bottom: Math.max(12, composerAreaHeight + 12) }]}><SystemIcon name="arrow-down" size={20} color={BRAND.navy} /></Pressable> : null}
@@ -725,9 +735,9 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         importantForAccessibility={liveOpen ? 'no-hide-descendants' : 'auto'}
         style={liveOpen ? { position: 'absolute', bottom: 0, left: 0, right: 0, opacity: composerOpacity } : undefined}>
       {pendingImages.length ? <ScrollView testID="attachment-strip" horizontal style={ui.attachmentScroller} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={ui.attachmentRow}>{pendingImages.map((pendingImage, index) => <View key={pendingImage.uri + index} style={ui.attachmentPreview}><ProtectedImage source={{ uri: pendingImage.uri }} style={ui.attachmentImage} resizeMode="cover" /><Pressable accessibilityRole="button" accessibilityLabel={`Bỏ ảnh số ${index + 1}`} hitSlop={10} onPress={() => setPendingImages(items => items.filter((_item, itemIndex) => itemIndex !== index))} style={ui.attachmentRemove}><SystemIcon name="close" size={17} color="#FFF" /></Pressable></View>)}{pendingImages.length < MAX_PRODUCT_IMAGES ? <Pressable accessibilityRole="button" accessibilityLabel="Thêm ảnh sản phẩm" onPress={() => void pickProductImage()} style={ui.attachmentAdd}><SystemIcon name="add" size={25} color={BRAND.navy} /><Text style={ui.attachmentCount}>{pendingImages.length}/{MAX_PRODUCT_IMAGES}</Text></Pressable> : null}</ScrollView> : null}
-      <View style={ui.composer}><Pressable accessibilityRole="button" accessibilityLabel="Mở thư viện ảnh" disabled={actionsDisabled}
+      <View style={ui.composer}><Pressable accessibilityRole="button" accessibilityLabel={t('Mở thư viện ảnh', 'Choose photos')} disabled={actionsDisabled}
         onPress={() => void pickProductImage()} style={ui.composerPlus}><SystemIcon name="add" size={27} color={BRAND.navy} /></Pressable>
-        <View style={ui.composerInputFrame}><TextInput ref={input} accessibilityLabel="Nhắn cho SellerPilot" placeholder={pendingImages.length ? 'Thêm yêu cầu…' : 'Hỏi SellerPilot…'} placeholderTextColor={IOS.secondary} value={draft} onChangeText={value => { setDraft(value); if (!value) setInputHeight(INPUT_MIN_HEIGHT); }} multiline maxLength={4000} scrollEnabled={inputHeight >= INPUT_MAX_HEIGHT - 1} returnKeyType="default" blurOnSubmit={false}
+        <View style={ui.composerInputFrame}><TextInput ref={input} accessibilityLabel={t('Nhắn cho SellerPilot', 'Message SellerPilot')} placeholder={pendingImages.length ? t('Thêm yêu cầu…', 'Add a request…') : t('Hỏi SellerPilot…', 'Ask SellerPilot…')} placeholderTextColor={IOS.secondary} value={draft} onChangeText={value => { setDraft(value); if (!value) setInputHeight(INPUT_MIN_HEIGHT); }} multiline maxLength={4000} scrollEnabled={inputHeight >= INPUT_MAX_HEIGHT - 1} returnKeyType="default" blurOnSubmit={false}
           onKeyPress={extensionPanel && Platform.OS === 'web' ? event => {
             const key = event.nativeEvent as typeof event.nativeEvent & KeyboardEvent;
             if (key.key !== 'Enter' || key.shiftKey || key.isComposing || key.keyCode === 229) return;
@@ -736,11 +746,11 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
           } : undefined}
           onFocus={() => setTimeout(() => { if (nearBottom.current) scroll.current?.scrollToEnd({ animated: false }); }, 80)} style={[ui.composerInput, { height: inputHeight }]} editable={!restoring} />
           {Platform.OS !== 'web' ? <Text pointerEvents="none" accessible={false} aria-hidden onTextLayout={event => resizeComposerFromLines(event.nativeEvent.lines.length)} style={ui.composerMeasure}>{draft + '\u200B'}</Text> : null}</View>
-        {showLiveButton ? <Pressable accessibilityRole="button" accessibilityLabel="Trò chuyện Live" disabled={actionsDisabled || Boolean(pendingChat.current)} onPress={() => { input.current?.blur(); live.current?.start(); }} style={({pressed}) => [ui.send, pressed && { transform: [{ scale: .95 }] }]}>
+        {showLiveButton ? <Pressable accessibilityRole="button" accessibilityLabel={t('Trò chuyện Live', 'Live conversation')} disabled={actionsDisabled || Boolean(pendingChat.current)} onPress={() => { input.current?.blur(); live.current?.start(); }} style={({pressed}) => [ui.send, pressed && { transform: [{ scale: .95 }] }]}>
           <LiveOrb round />
           <SystemIcon name="pulse-outline" size={21} color="#FFF" />
         </Pressable> :
-          <Pressable accessibilityRole="button" accessibilityLabel={busy ? 'Dừng chờ phản hồi' : 'Gửi tin nhắn'} disabled={!busy && ((!draft.trim() && !pendingImages.length) || restoring || decisionPending || selectingImages || liveDraining)} onPress={() => { if (busy) { void stop(); } else void send(); }} style={({ pressed }) => [ui.send, !busy && ((!draft.trim() && !pendingImages.length) || restoring || liveDraining) && ui.sendDisabled, pressed && { opacity: .7 }]}><SystemIcon name={busy ? 'stop' : 'arrow-up'} size={23} color={busy || draft.trim() || pendingImages.length ? '#FFF' : IOS.tertiary} /></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel={busy ? t('Dừng chờ phản hồi', 'Stop') : t('Gửi tin nhắn', 'Send message')} disabled={!busy && ((!draft.trim() && !pendingImages.length) || restoring || decisionPending || selectingImages || liveDraining)} onPress={() => { if (busy) { void stop(); } else void send(); }} style={({ pressed }) => [ui.send, !busy && ((!draft.trim() && !pendingImages.length) || restoring || liveDraining) && ui.sendDisabled, pressed && { opacity: .7 }]}><SystemIcon name={busy ? 'stop' : 'arrow-up'} size={23} color={busy || draft.trim() || pendingImages.length ? '#FFF' : IOS.tertiary} /></Pressable>}
       </View>
       </Animated.View>
       {liveAvailable && livePreferences ? <LiveConversation ref={live} visible={liveOpen} conversationId={conversationId} progress={liveProgress}
@@ -778,7 +788,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     </View>
     <ChatHistoryDrawer visible={historyOpen} onClose={() => setHistoryOpen(false)} reduceMotion={reduceMotion}><View style={ui.sheetHeader}><Text style={ui.sheetTitle}>Lịch sử</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng lịch sử trò chuyện" onPress={() => setHistoryOpen(false)} style={ui.circleButton}><SystemIcon name="close" color={IOS.label} size={22} /></Pressable></View><ScrollView contentContainerStyle={ui.sheetScroll} keyboardShouldPersistTaps="handled"><Pressable accessibilityRole="button" accessibilityLabel="Cuộc trò chuyện mới" onPress={newConversation} style={[ui.primaryButton, { marginBottom: 20 }]}><SystemIcon name="add" color="#FFF" size={20} /><Text style={ui.primaryText}>Cuộc trò chuyện mới</Text></Pressable>
       {historyLoading ? <ActivityIndicator color={BRAND.navy} /> : null}
-      {historyError ? <View style={ui.errorCard}><Text style={ui.error}>{historyError}</Text><Pressable accessibilityRole="button" onPress={() => void loadHistory()} style={ui.secondaryButton}><Text style={ui.secondaryText}>Thử lại</Text></Pressable></View> : null}
+      {historyError ? <View style={ui.errorCard}><Text style={ui.error}>{historyError}</Text><Pressable accessibilityRole="button" onPress={() => void loadHistory()} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Thử lại', 'Retry')}</Text></Pressable></View> : null}
       {!historyLoading && !historyError && !history.length ? <Text style={[ui.loadingText, { marginVertical: 30 }]}>Chưa có cuộc trò chuyện</Text> : null}
       {history.map((item, index) => <View key={item.id}>
         {index === 0 || Boolean(item.is_pinned) !== Boolean(history[index - 1]?.is_pinned) ? <Text style={[ui.caption, { marginTop: 12, marginBottom: 7 }]}>{item.is_pinned ? 'Đã ghim' : 'Gần đây'}</Text> : null}

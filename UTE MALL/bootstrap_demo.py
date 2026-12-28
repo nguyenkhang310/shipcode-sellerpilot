@@ -79,6 +79,8 @@ def main():
         catalog = json.load(stream)
     if catalog.get('schema_version') != 1:
         raise SystemExit('Phiên bản catalog chưa được hỗ trợ.')
+    from demo_catalog import localize_demo
+    localize_demo(catalog)
     with app.app_context():
         with sqlite3.connect(database) as connection:
             connection.execute('PRAGMA foreign_keys=ON')

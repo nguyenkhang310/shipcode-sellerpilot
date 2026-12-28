@@ -7,6 +7,19 @@ export const ORDER_STATES = [
   { key: 'returned', label: 'Đã hoàn hàng', color: '#7A7F8A', darkColor: '#AFB6C3', icon: 'return-down-back-outline' },
 ] as const;
 
+type Translate = (vi: string, en: string) => string;
+
+export function orderStates(t: Translate) {
+  const english = {pending: 'Pending', paid: 'Awaiting pickup', shipped: 'In transit',
+    delivered: 'Delivered', cancelled: 'Cancelled', returned: 'Returned'};
+  return ORDER_STATES.map(item => ({ ...item, label: t(item.label, english[item.key]) }));
+}
+
+export function orderActions(t: Translate): Record<string, string> {
+  return { paid: t('Xác nhận đơn', 'Confirm order'), shipped: t('Bàn giao vận chuyển', 'Hand over to carrier'),
+    delivered: t('Đã giao thành công', 'Mark delivered'), cancelled: t('Hủy đơn', 'Cancel order') };
+}
+
 export function orderDate(value: string) {
   const iso = value.replace(' ', 'T');
   const date = new Date(/(?:Z|[+-]\d{2}:\d{2})$/.test(iso) ? iso : iso + 'Z');

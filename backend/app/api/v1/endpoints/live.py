@@ -35,6 +35,7 @@ from app.services.live_language import (
 )
 from app.services.live_shop import inspect_shop, is_sales_question, strategy_summary
 from app.services.product_archive_chat import is_product_archive_request
+from app.services.ai.guardrails import detect_prompt_injection, safe_context
 from app.services.product_drafts import ProductDraftNotFoundError
 
 router = APIRouter(tags=['live voice'])
@@ -301,6 +302,8 @@ async def shop_result(socket, question, result, history):
 
 async def shop_tool(socket, token, name, args, history, actions, traffic, *, sales_only=False):
     try:
+        if detect_prompt_injection(history.user) or detect_prompt_injection(json.dumps(args, ensure_ascii=False)):
+            return {'accepted': False, 'message': repeat_question(history.language)}
         if history.unclear:
             return {'accepted': False, 'message': repeat_question(history.language)}
         if incomplete_shop_phrase(history.user):
@@ -453,7 +456,7 @@ async def forward_microphone(socket, upstream, traffic, actions, *, manual_turns
                     }}))
                 traffic['output_allowed'] = True
                 await upstream.send(json.dumps({'realtimeInput': {'text':
-                    'Thông báo của ứng dụng: người bán vừa chọn ảnh. Hãy nói lại bằng giọng nói. ' + summary}}))
+                    'Thông báo của ứng dụng: người bán vừa chọn ảnh. Hãy nói lại bằng giọng nói. ' + safe_context(summary)}}))
             except (ValidationError, ValueError, ProductDraftNotFoundError):
                 await socket.send_json({'type': 'image_rejected', 'message': 'Mình chưa mở được bản nháp chứa ảnh vừa thêm.'})
             continue
@@ -549,6 +552,7 @@ async def check_transcription(socket, history, traffic):
 
 
 async def request_spoken_answer(upstream, answer, language, *, greeting=False):
+    answer = safe_context(answer)
     if language == 'en':
         direction = ('Greet the seller warmly and say exactly this one line.' if greeting else
                      'Tell the seller this result in your own conversational voice. Keep the figures and dates.')
@@ -777,7 +781,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             await check_transcription(socket, history, traffic)
             result = await shop_tool(socket, token, name, call.get('args', {}), history, actions, traffic)
             tool_seconds += monotonic() - started
-            replies.append({'id': call_id, 'name': name, 'response': result})
+            replies.append({'id': call_id, 'name': name, 'response': safe_context(result)})
         if replies:
             await upstream.send(json.dumps({'toolResponse': {'functionResponses': replies}}, default=str))
             if traffic.get('manual_turns') and traffic.get('output_allowed'):
@@ -854,7 +858,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 result = await shop_tool(socket, token, 'prepare_chat_request', {'message': history.user}, history, actions, traffic)
                 if result.get('accepted'):
                     await upstream.send(json.dumps({'realtimeInput': {'text':
-                        'Đọc lại thông tin chính xác sau, rồi chờ người bán xác nhận. ' + (result.get('review') or result['answer'])}}))
+                        'Đọc lại thông tin chính xác sau, rồi chờ người bán xác nhận. ' + safe_context(result.get('review') or result['answer'])}}))
                     if traffic.get('manual_turns'):
                         waiting_for_tool_reply = True
                         complete_by = loop.time() + 5
@@ -863,7 +867,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 result = await actions.decide(history.user, finished=True)
                 answer = result.get('answer') or result['message']
                 await upstream.send(json.dumps({'realtimeInput': {'text':
-                    'Thông báo của ứng dụng: hãy nói lại kết quả đã kiểm chứng bằng giọng nói. ' + answer}}))
+                    'Thông báo của ứng dụng: hãy nói lại kết quả đã kiểm chứng bằng giọng nói. ' + safe_context(answer)}}))
                 followup_audio = True
             else:
                 followup_audio = unclear
@@ -953,7 +957,7 @@ async def open_live_transport(socket, attempt, transport, setup, history_message
         if history_messages:
             await upstream.send(json.dumps({'clientContent': {'turnComplete': True, 'turns': [
                 {'role': 'model' if row['role'] == 'assistant' else 'user',
-                 'parts': [{'text': row['content']}]} for row in history_messages
+                 'parts': [{'text': safe_context(row['content'])}]} for row in history_messages
             ]}}, ensure_ascii=False))
         return upstream
 
@@ -980,7 +984,7 @@ async def connect_live(socket, keys, voice, history, *, manual_turns):
     transient_failure = None
     messages, focus = await run_in_threadpool(history.initial_context)
     setup = json.dumps(live_setup(history.model, voice, history.language, manual_turns=manual_turns,
-                                  initial_history=bool(messages), focus=focus), ensure_ascii=False)
+                                  initial_history=bool(messages), focus=safe_context(focus)), ensure_ascii=False)
     while credential := keys.available(excluded=tried, reserve=True):
         remaining = LIVE_CONNECT_BUDGET - (monotonic() - started)
         if remaining <= 0:
