@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import or_, select
+from sqlalchemy import event, or_, select
 from sqlalchemy.orm import Session
 from pydantic import ValidationError
 
@@ -109,10 +109,14 @@ def draft_stored_images(draft: ProductDraft) -> list[dict]:
 
 
 def delete_draft_images(draft: ProductDraft, upload_dir: Path) -> None:
+    """Call this once the draft's new state is saved. A leftover file is harmless, a lost photo is not."""
     for image in draft_stored_images(draft):
         filename = Path(str(image.get("filename") or "")).name
         if filename:
-            (upload_dir / filename).unlink(missing_ok=True)
+            try:
+                (upload_dir / filename).unlink(missing_ok=True)
+            except OSError:
+                logger.warning('Could not remove an image of draft %s', draft.id)
 
 
 def draft_to_dict(draft: ProductDraft) -> dict:
@@ -342,7 +346,8 @@ async def advance_product_draft(
         copy_offer = []
         draft.status = "cancelled"
         draft.decided_at = draft.updated_at = datetime.utcnow()
-        delete_draft_images(draft, upload_dir)
+        # The turn can still be stopped or fail before it is saved.
+        event.listen(session, 'after_commit', lambda _: delete_draft_images(draft, upload_dir), once=True)
         answer = "Đã hủy bản nháp và xóa ảnh chưa đăng."
     elif draft.status == "ready" and not wants_copy and _is_publish_command(message):
         published = publish_product_draft(session, shop, draft.id)
@@ -561,8 +566,8 @@ def cancel_product_draft(
         raise ProductDraftConflictError("Sản phẩm đã đăng nên không thể hủy bản nháp.")
     draft.status = "cancelled"
     draft.decided_at = draft.updated_at = datetime.utcnow()
-    delete_draft_images(draft, upload_dir)
     session.commit()
+    delete_draft_images(draft, upload_dir)
     session.refresh(draft)
     return draft
 

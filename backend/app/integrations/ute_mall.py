@@ -440,10 +440,10 @@ class UTEMallRepository:
                     connection.execute(
                         """
                         UPDATE product
-                        SET price = (
+                        SET price = COALESCE((
                             SELECT MIN(price) FROM product_variant
                             WHERE product_id = ? AND is_active = 1
-                        )
+                        ), price)
                         WHERE id = ?
                         """,
                         (product_id, product_id),

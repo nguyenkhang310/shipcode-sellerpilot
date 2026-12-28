@@ -34,6 +34,7 @@
         { "microphonePermission": "Cho phép SellerPilot dùng micro khi bạn trò chuyện Live." }
       ],
       "expo-status-bar",
+      ["expo-notifications", { "color": "#FF8F2E", "defaultChannel": "shop" }],
       [
         "expo-splash-screen",
         {

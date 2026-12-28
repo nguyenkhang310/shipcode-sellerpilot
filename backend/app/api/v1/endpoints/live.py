@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
 from math import ceil
 from time import monotonic
 from uuid import UUID, uuid4
@@ -13,6 +14,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, field_validator, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
@@ -48,6 +50,7 @@ SESSION_SECONDS = 480
 MAX_PACKET = 48_000
 MAX_IMAGE_BASE64 = 700_000
 MAX_SESSIONS = 3
+LIVE_TAKEOVER_SECONDS = 4
 LIVE_CONNECT_BUDGET = 18
 LIVE_BILLING_COOLDOWN = 900
 MAX_TOOLS_PER_TURN = 10
@@ -328,99 +331,110 @@ async def shop_result(socket, question, result, history):
             'report_available': display['report'] is not None, **({'detailed_plan': True} if detailed else {})}
 
 
-async def shop_tool(socket, token, name, args, history, actions, traffic, *, sales_only=False):
+async def attempt(action):
+    """Answer a failed chat or shop step in words. One error must not end the voice session."""
     try:
-        if detect_prompt_injection(history.user) or detect_prompt_injection(json.dumps(args, ensure_ascii=False)):
-            return {'accepted': False, 'message': refusal(history.language)}
-        if history.unclear:
-            return {'accepted': False, 'message': repeat_question(history.language)}
-        if incomplete_shop_phrase(history.user):
-            return {'accepted': False, 'message': repeat_question(history.language)}
-        if name in ('inspect_shop', 'prepare_listing', 'prepare_chat_request') and listing_opening(history.user):
-            if voice_finished(traffic):
-                return await actions.listing_copy()
-            return {'accepted': False, 'message': 'Wait for the seller to finish speaking.'}
-        if history.sales_reply:
-            return history.sales_reply
-        if sales_only or sales_waiting(socket, history):
-            if traffic.get('manual_turns') and not voice_finished(traffic):
-                return {'accepted': False, 'message': 'Chờ nghe hết câu trước khi đọc số liệu.'}
-            question = history.user
-            result = await run_in_threadpool(read_shop, socket, token, question, question, history.conversation_id,
-                                             sales_only=True, language=history.language)
-            if result is None:
-                answer = say(history.language, 'Bạn muốn mình xem chỉ số đó trong khoảng thời gian nào?',
-                             'Which period would you like me to check?', '你想查哪个时间段的数据？')
-                result = {'answer': answer, 'facts': {}}
-            history.sales_reply = await shop_result(socket, question, result, history)
-            return history.sales_reply
-        contextual = (name in ('inspect_shop', 'prepare_listing', 'prepare_chat_request')
-                      and has_product_reference(history.user) and planning_request(history.user))
-        if contextual:
-            if history.contextual_advice is not None:
-                return history.contextual_advice
-            name, args = 'inspect_shop', {'question': history.user[:1200]}
-        elif name == 'prepare_listing' and planning_request(history.user) and not listing_request(history.user):
-            name, args = 'inspect_shop', {'question': history.user[:1200]}
-        if name == 'prepare_listing':
-            message = ListingDetails.model_validate(args).message()
-            if history.language == 'vi' and traffic.get('manual_turns'):
-                if not traffic.get('speech_finished'):
-                    return {'accepted': False, 'message': 'Chờ lời người bán rõ và kết thúc. Chưa đọc lại tiêu đề.'}
-                if not history.user:
-                    return {'accepted': False, 'message': repeat_question(history.language)}
-            return await actions.listing_copy(message) or await actions.ask_chat(message)
-        if name == 'prepare_chat_request':
-            review = ChatReview.model_validate(args)
-            if is_product_archive_request(review.message) or is_product_archive_request(history.user):
-                if not (voice_finished(traffic) or traffic.get('awaiting_turn') and history.user):
-                    return {'accepted': False, 'message': 'Chờ hệ thống đối chiếu lời nói. Chưa đọc câu trả lời.'}
-                if is_product_archive_request(history.user) or await run_in_threadpool(actions.follows_archive_request, history.user):
-                    return await actions.ask_chat(history.user)
-                if history.language != 'vi' and asks_to_remove_product(history.user):
-                    # The seller asked in English or Chinese; the tool request names the product in Vietnamese.
-                    return await actions.ask_chat(review.message)
-                return {'accepted': False, 'message': 'Mình chỉ chuẩn bị xóa khi người bán yêu cầu rõ ràng.'}
-            spoken_title = spoken_listing_name(history.user)
-            if (direct_copy_turn(history) or history.copy_subject or history.expecting_title or listing_request(history.user)
-                    or listing_request(review.message) or spoken_title and spoken_title[1]):
-                if traffic.get('speech_finished') or not traffic.get('manual_turns'):
-                    if reply := await actions.listing_copy():
-                        return reply
-                else:
-                    return {'accepted': False, 'message': 'Đợi nghe hết câu rồi xác định tiêu đề.'}
-            spoken = history.user if history.language == 'vi' and voice_finished(traffic) else ''
-            return await actions.ask_chat(spoken or review.message)
-        if name == 'prepare_order':
-            order = OrderReview.model_validate(args)
-            if order.changes.keys() - ORDER_FIELDS.keys():
-                return {'accepted': False, 'message': 'Thông tin đơn hàng chưa hợp lệ.'}
-            return await actions.prepare_order(order.order_id, order.changes)
-        if name == 'confirm_action' and args == {}:
-            if history.decision:
-                return {'accepted': True, 'answer': history.decision[2]}
-            return await actions.decide(history.user, finished=voice_finished(traffic))
-        if name == 'inspect_shop':
-            question = ShopQuestion.model_validate(args).question
-            result = await run_in_threadpool(read_shop, socket, token, question, history.user, history.conversation_id,
-                                             language=history.language)
-            if result is None:
-                if voice_finished(traffic) and history.user.strip() and not actions.pending:
-                    return await actions.ask_chat(history.user)
-                return {'accepted': False, 'message': 'Hãy làm rõ kỳ, sản phẩm hoặc mã đơn. Với yêu cầu khác dùng prepare_chat_request.'}
-            advice = await shop_result(socket, question, result, history)
-            if contextual:
-                history.contextual_advice = advice
-            return advice
+        return await action
     except ValidationError:
-        pass
+        message = 'Công cụ hoặc dữ kiện không hợp lệ.'
     except HTTPException as error:
         detail = error.detail.get('message') if isinstance(error.detail, dict) else error.detail
-        return {'accepted': False, 'message': detail or 'Mình chưa xử lý được yêu cầu.'}
+        message = detail or 'Mình chưa xử lý được yêu cầu.'
     except (ValueError, ShopItemNotFoundError):
-        return {'accepted': False, 'message': 'Mình chưa đọc được bản nháp hoặc đơn hàng với thông tin này.'}
-    except ShopDatabaseError:
-        return {'accepted': False, 'message': 'Dữ liệu shop tạm thời chưa đọc được. Hãy báo lại cho người bán.'}
+        message = 'Mình chưa đọc được bản nháp hoặc đơn hàng với thông tin này.'
+    except (ShopDatabaseError, SQLAlchemyError) as error:
+        logger.warning('Live step could not reach the data: %s', type(error).__name__)
+        message = 'Dữ liệu shop tạm thời chưa đọc được. Bạn thử lại sau một chút nhé.'
+    return {'accepted': False, 'message': message}
+
+
+async def shop_tool(socket, token, name, args, history, actions, traffic, *, sales_only=False):
+    return await attempt(run_tool(socket, token, name, args, history, actions, traffic, sales_only=sales_only))
+
+
+async def run_tool(socket, token, name, args, history, actions, traffic, *, sales_only):
+    if detect_prompt_injection(history.user) or detect_prompt_injection(json.dumps(args, ensure_ascii=False)):
+        return {'accepted': False, 'message': refusal(history.language)}
+    if history.unclear:
+        return {'accepted': False, 'message': repeat_question(history.language)}
+    if incomplete_shop_phrase(history.user):
+        return {'accepted': False, 'message': repeat_question(history.language)}
+    if name in ('inspect_shop', 'prepare_listing', 'prepare_chat_request') and listing_opening(history.user):
+        if voice_finished(traffic):
+            return await actions.listing_copy()
+        return {'accepted': False, 'message': 'Wait for the seller to finish speaking.'}
+    if history.sales_reply:
+        return history.sales_reply
+    if sales_only or sales_waiting(socket, history):
+        if traffic.get('manual_turns') and not voice_finished(traffic):
+            return {'accepted': False, 'message': 'Chờ nghe hết câu trước khi đọc số liệu.'}
+        question = history.user
+        result = await run_in_threadpool(read_shop, socket, token, question, question, history.conversation_id,
+                                         sales_only=True, language=history.language)
+        if result is None:
+            answer = say(history.language, 'Bạn muốn mình xem chỉ số đó trong khoảng thời gian nào?',
+                         'Which period would you like me to check?', '你想查哪个时间段的数据？')
+            result = {'answer': answer, 'facts': {}}
+        history.sales_reply = await shop_result(socket, question, result, history)
+        return history.sales_reply
+    contextual = (name in ('inspect_shop', 'prepare_listing', 'prepare_chat_request')
+                  and has_product_reference(history.user) and planning_request(history.user))
+    if contextual:
+        if history.contextual_advice is not None:
+            return history.contextual_advice
+        name, args = 'inspect_shop', {'question': history.user[:1200]}
+    elif name == 'prepare_listing' and planning_request(history.user) and not listing_request(history.user):
+        name, args = 'inspect_shop', {'question': history.user[:1200]}
+    if name == 'prepare_listing':
+        message = ListingDetails.model_validate(args).message()
+        if history.language == 'vi' and traffic.get('manual_turns'):
+            if not traffic.get('speech_finished'):
+                return {'accepted': False, 'message': 'Chờ lời người bán rõ và kết thúc. Chưa đọc lại tiêu đề.'}
+            if not history.user:
+                return {'accepted': False, 'message': repeat_question(history.language)}
+        return await actions.listing_copy(message) or await actions.ask_chat(message)
+    if name == 'prepare_chat_request':
+        review = ChatReview.model_validate(args)
+        if is_product_archive_request(review.message) or is_product_archive_request(history.user):
+            if not (voice_finished(traffic) or traffic.get('awaiting_turn') and history.user):
+                return {'accepted': False, 'message': 'Chờ hệ thống đối chiếu lời nói. Chưa đọc câu trả lời.'}
+            if is_product_archive_request(history.user) or await run_in_threadpool(actions.follows_archive_request, history.user):
+                return await actions.ask_chat(history.user)
+            if history.language != 'vi' and asks_to_remove_product(history.user):
+                # The seller asked in English or Chinese; the tool request names the product in Vietnamese.
+                return await actions.ask_chat(review.message)
+            return {'accepted': False, 'message': 'Mình chỉ chuẩn bị xóa khi người bán yêu cầu rõ ràng.'}
+        spoken_title = spoken_listing_name(history.user)
+        if (direct_copy_turn(history) or history.copy_subject or history.expecting_title or listing_request(history.user)
+                or listing_request(review.message) or spoken_title and spoken_title[1]):
+            if traffic.get('speech_finished') or not traffic.get('manual_turns'):
+                if reply := await actions.listing_copy():
+                    return reply
+            else:
+                return {'accepted': False, 'message': 'Đợi nghe hết câu rồi xác định tiêu đề.'}
+        spoken = history.user if history.language == 'vi' and voice_finished(traffic) else ''
+        return await actions.ask_chat(spoken or review.message)
+    if name == 'prepare_order':
+        order = OrderReview.model_validate(args)
+        if order.changes.keys() - ORDER_FIELDS.keys():
+            return {'accepted': False, 'message': 'Thông tin đơn hàng chưa hợp lệ.'}
+        return await actions.prepare_order(order.order_id, order.changes)
+    if name == 'confirm_action' and args == {}:
+        if history.decision:
+            return {'accepted': True, 'answer': history.decision[2]}
+        return await actions.decide(history.user, finished=voice_finished(traffic))
+    if name == 'inspect_shop':
+        question = ShopQuestion.model_validate(args).question
+        result = await run_in_threadpool(read_shop, socket, token, question, history.user, history.conversation_id,
+                                         language=history.language)
+        if result is None:
+            if voice_finished(traffic) and history.user.strip() and not actions.pending:
+                return await actions.ask_chat(history.user)
+            return {'accepted': False, 'message': 'Hãy làm rõ kỳ, sản phẩm hoặc mã đơn. Với yêu cầu khác dùng prepare_chat_request.'}
+        advice = await shop_result(socket, question, result, history)
+        if contextual:
+            history.contextual_advice = advice
+        return advice
     return {'accepted': False, 'message': 'Công cụ hoặc dữ kiện không hợp lệ.'}
 
 
@@ -913,7 +927,11 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                     and (listing_opening(history.user) or direct_copy_turn(history) or history.copy_subject
                          or history.expecting_title or listing_request(history.user) or spoken_title and spoken_title[1])
                     and not planning_request(history.user)):
-                if reply := await actions.listing_copy():
+                if reply := await attempt(actions.listing_copy()):
+                    if 'message' in reply:
+                        # Settled for this turn, or the same failing step would start again.
+                        reply = history.listing_reply = {'accepted': False, 'answer': say(history.language, reply['message'],
+                            'I couldn’t finish that just now. Please try again.', '刚才没能完成，请再试一次。')}
                     history.assistant = ''
                     await request_spoken_answer(upstream, reply.get('review') or reply['answer'], history.language)
                     if traffic.get('manual_turns'):
@@ -932,7 +950,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                         complete_by = loop.time() + 5
                         continue
             if not history.decision and actions.decision_for(history.user, finished=voice_finished(traffic)):
-                result = await actions.decide(history.user, finished=True)
+                result = await attempt(actions.decide(history.user, finished=True))
                 answer = result.get('answer') or result['message']
                 await upstream.send(json.dumps({'realtimeInput': {'text': say(history.language,
                     'Thông báo của ứng dụng: hãy nói lại kết quả đã kiểm chứng bằng giọng nói. ',
@@ -1138,6 +1156,50 @@ async def connect_live(socket, keys, voice, history, *, manual_turns):
     raise LiveProviderError('unavailable')
 
 
+@dataclass(eq=False)
+class LiveSlot:
+    conversation_id: UUID
+    replaced: asyncio.Event = field(default_factory=asyncio.Event)
+    closed: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+async def claim_slot(sessions, seller, conversation_id):
+    """One voice session per seller.
+
+    A phone that changes network reopens the same conversation before the server
+    notices that its old connection is gone, so the newer connection takes over.
+    """
+    while (previous := sessions.get(seller)) is not None:
+        if previous.conversation_id != conversation_id:
+            raise LiveError('Đã có phiên Live đang mở. Đóng phiên cũ rồi thử lại.')
+        previous.replaced.set()
+        try:
+            await asyncio.wait_for(previous.closed.wait(), LIVE_TAKEOVER_SECONDS)
+        except TimeoutError:
+            logger.warning('A replaced Live session is still closing')
+            if sessions.get(seller) is previous:
+                del sessions[seller]
+    if len(sessions) >= MAX_SESSIONS:
+        raise LiveError('Đang có nhiều phiên Live cùng mở. Bạn thử lại sau nhé.')
+    slot = sessions[seller] = LiveSlot(conversation_id)
+    return slot
+
+
+async def run_until_replaced(slot, session):
+    work = asyncio.create_task(session)
+    replaced = asyncio.create_task(slot.replaced.wait())
+    try:
+        await asyncio.wait({work, replaced}, return_when=asyncio.FIRST_COMPLETED)
+        if work.done():
+            return work.result()
+        return {'type': 'ended', 'message': 'Live vừa được mở lại ở nơi khác nên phiên này đã dừng.'}
+    finally:
+        replaced.cancel()
+        # A cancelled session still saves the words it already heard.
+        work.cancel()
+        await asyncio.gather(work, replaced, return_exceptions=True)
+
+
 @router.websocket('/live')
 async def live(socket: WebSocket):
     if not allowed_origin(socket):
@@ -1168,22 +1230,22 @@ async def live(socket: WebSocket):
             socket.app.state.live_gemini_keys = keys
         if not keys.configured:
             raise LiveError('Live cần GEMINI_API_KEY trong .env của máy chủ.')
-        if seller in sessions or len(sessions) >= MAX_SESSIONS:
-            raise LiveError('Đã có phiên Live đang mở. Đóng phiên cũ rồi thử lại.')
-        sessions.add(seller)
+        slot = await claim_slot(sessions, seller, conversation_id)
         try:
             history = LiveHistory(socket.app.state, credentials['token'], conversation_id, settings.gemini_live_model, preferences.language)
             voice = GEMINI_VOICES[preferences.language].get(preferences.voice,
                 GEMINI_VOICES['vi']['female'] if preferences.language == 'vi' else settings.gemini_live_voice)
-            terminal = await connect_live(socket, keys, voice, history,
-                manual_turns=type(credentials.get('turn_protocol')) is int and credentials['turn_protocol'] == 1)
+            terminal = await run_until_replaced(slot, connect_live(socket, keys, voice, history,
+                manual_turns=type(credentials.get('turn_protocol')) is int and credentials['turn_protocol'] == 1))
         finally:
-            sessions.discard(seller)
+            if sessions.get(seller) is slot:
+                del sessions[seller]
+            slot.closed.set()
         if terminal:
             await socket.send_json(terminal)
     except WebSocketDisconnect:
         return
-    except (LiveError, HTTPException, TimeoutError, WebSocketException, OSError, RuntimeError) as error:
+    except Exception as error:
         if isinstance(error, LiveProviderError):
             failure = error.event()
         elif isinstance(error, HTTPException):
@@ -1191,7 +1253,13 @@ async def live(socket: WebSocket):
             failure = {'type': 'error', 'message': message}
         elif isinstance(error, LiveError):
             failure = {'type': 'error', 'message': str(error)}
+        elif isinstance(error, (ShopDatabaseError, SQLAlchemyError)):
+            logger.warning('Live could not reach the data: %s', type(error).__name__)
+            failure = {'type': 'error', 'message': 'Dữ liệu shop tạm thời chưa đọc được. Bạn thử lại sau một chút nhé.',
+                       'retryable': True}
         else:
+            if not isinstance(error, (TimeoutError, WebSocketException, OSError, RuntimeError)):
+                logger.exception('Live session failed')
             failure = LiveProviderError('unavailable').event()
         try:
             await socket.send_json(failure)

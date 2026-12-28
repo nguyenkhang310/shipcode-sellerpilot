@@ -5,12 +5,10 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.listing_text import _wants_ai_description, labelled_copy, listing_copy_choice
-from app.ai.money import plain
 from app.ai.quick_reads import quick_read
 from app.ai.small_talk import social_reply
 from app.integrations.order_management import OrderConflictError, order_detail, update_order

@@ -54,7 +54,7 @@
       "attack_class": "AI-AND-LLM.md#prompt-injection-and-tools",
       "target": ["backend/app/services/ai/guardrails.py", "backend/app/api/v1/endpoints/chat.py"],
       "verdict": "confirmed_and_remediated",
-      "remediation": "Implemented detect_prompt_injection, sanitize_ai_prompt, redact_sensitive_pii, and validate_tool_execution gates.",
+      "remediation": "Implemented detect_prompt_injection, sanitize_ai_prompt and redact_sensitive_pii for outbound text. Shop writes need a proposal confirmed by the seller, or a Live read-back approved with its own phrase (LiveActions.decision_for).",
       "poc_verification": "Verified via test_sec_unit_17_ai_prompt_injection_defense and test_sec_unit_17_ai_pii_redaction (PASS)."
     },
     {

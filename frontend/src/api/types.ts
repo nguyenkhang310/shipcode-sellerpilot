@@ -129,3 +129,10 @@ export type ManagementData = {
 export type ConversationSummary = { id: string; title: string; updated_at: string; turns: number; is_pinned?: boolean };
 export type ConversationDetail = { id: string; turns: { message: string; response: ChatData; created_at: string }[] };
 export type PlannedOrder = Pick<OrderDetail, 'id' | 'version' | 'total_vnd' | 'created_at'> & { units: number; title?: string; lines?: number };
+
+/** Something that changed in the shop, recorded by the server even while the app was closed. */
+export type ShopNotification = { id: number; created_at: string; read: boolean; count: number } & (
+  | { kind: 'orders'; ids: number[]; total_vnd: number }
+  | { kind: 'inventory'; items: { sku: string; name: string; stock: number }[] }
+  | { kind: 'reviews'; items: { name: string; rating: number }[] });
+export type NotificationFeed = { items: ShopNotification[]; unread: number; tasks: ManagementData['tasks'] };

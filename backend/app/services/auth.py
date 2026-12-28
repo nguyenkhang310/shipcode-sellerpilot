@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import text, update
+from sqlalchemy import delete, text, update
 from sqlalchemy.orm import Session
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -86,6 +86,8 @@ def login(request, session, login_id, password):
         raise HTTPException(403, detail='Tài khoản chưa có quyền quản lý shop đang liên kết.')
     token = secrets.token_urlsafe(32)
     now, expires = datetime.utcnow(), datetime.utcnow() + timedelta(days=7)
+    # Only wrong passwords count towards the limit; signing in often is not an attack.
+    session.execute(delete(LoginAttempt).where(LoginAttempt.key == hash_token('login:' + login_id.casefold())))
     session.add(SellerSession(token_hash=hash_token(token), user_id=user['id'], shop_slug=shop.seller_shop_slug,
         credential_tag=hash_token(user['password_hash']), created_at=now, expires_at=expires))
     session.commit()
@@ -102,7 +104,10 @@ def require_seller(request: Request, session: Session = Depends(get_session),
 def verify_seller(shop, session, token):
     if not isinstance(token, str) or not 30 <= len(token) <= 128:
         raise denied()
-    record = session.get(SellerSession, hash_token(token))
+    return check_record(shop, session.get(SellerSession, hash_token(token)))
+
+
+def check_record(shop, record):
     if not record or record.revoked_at or record.expires_at <= datetime.utcnow():
         raise denied('session_expired', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.')
     try:

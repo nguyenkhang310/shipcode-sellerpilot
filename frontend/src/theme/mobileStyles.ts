@@ -33,6 +33,8 @@ export function createMobileStyles(c: typeof LIGHT_IOS, dark: boolean, brand: ty
     // The source includes a wordmark below the circular emblem; frame the emblem itself.
     avatarImage: { position: 'absolute', width: 46, height: 56, left: -4, top: -4 },
     dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.green },
+    notificationCount: { position: 'absolute', right: 3, top: 4, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange, borderWidth: 2, borderColor: card },
+    notificationCountText: { color: brand.onOrange, fontSize: 11, lineHeight: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
     notificationDot: { position: 'absolute', right: 10, top: 10, height: 9, width: 9, borderRadius: 5, backgroundColor: brand.orange, borderWidth: 2, borderColor: card },
 
     // Page rhythm

@@ -96,3 +96,12 @@ def test_unpublished_upload_is_not_available_from_public_static_mount(secured, t
     with sqlite3.connect(path) as db:
         db.execute("UPDATE product SET image_url='/static/uploads/sellerpilot/private.png' WHERE id=1")
     assert client.get('/store-static/uploads/sellerpilot/private.png').content == b'private draft'
+
+
+def test_signing_in_often_does_not_lock_the_seller_out(secured):
+    client, _ = secured
+    for _ in range(13):
+        assert sign_in(client).status_code == 200
+    for _ in range(10):
+        assert sign_in(client, password='wrong-password').status_code == 401
+    assert sign_in(client).status_code == 429

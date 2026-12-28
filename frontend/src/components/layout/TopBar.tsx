@@ -16,11 +16,11 @@ function greeting() {
   return hour < 11 ? 'Chào buổi sáng' : hour < 14 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 }
 
-export function TopBar({ tab, onProfile, onTasks, onHistory, onNewChat, onNewProduct, hasTasks }: {
-  tab: MainTab; onProfile: () => void; onTasks: () => void; onHistory: () => void; onNewChat: () => void; onNewProduct: () => void; hasTasks: boolean;
+export function TopBar({ tab, onProfile, onTasks, onHistory, onNewChat, onNewProduct, hasTasks, unread = 0 }: {
+  tab: MainTab; onProfile: () => void; onTasks: () => void; onHistory: () => void; onNewChat: () => void; onNewProduct: () => void; hasTasks: boolean; unread?: number;
 }) {
   const { ui, IOS, BRAND } = useTheme();
-  const { t, today, language } = useI18n();
+  const { t, today, count, language } = useI18n();
   const comma = language === 'zh' ? '，' : ', ';
   const wide = useWideLayout(), narrow = useNarrowLayout();
   const user = useAuth()?.user;
@@ -45,9 +45,10 @@ export function TopBar({ tab, onProfile, onTasks, onHistory, onNewChat, onNewPro
       {tab === 'products' ? <Tap accessibilityRole="button" accessibilityLabel={t('Đăng sản phẩm mới')} onPress={onNewProduct}
         style={[ui.circleButton, { backgroundColor: BRAND.orange }]}><SystemIcon name="add" size={25} color={BRAND.onOrange} /></Tap> : null}
       <View style={ui.headerPill}>
-        <Tap accessibilityRole="button" accessibilityLabel={chat ? t('Tạo cuộc trò chuyện mới') : t('Việc cần xử lý')} onPress={chat ? onNewChat : onTasks} style={ui.circleButton}>
+        <Tap accessibilityRole="button" accessibilityLabel={chat ? t('Tạo cuộc trò chuyện mới') : unread ? t('Việc cần xử lý, {count} thông báo mới', { count: count(unread) }) : t('Việc cần xử lý')} onPress={chat ? onNewChat : onTasks} style={ui.circleButton}>
           <SystemIcon name={chat ? 'create-outline' : 'notifications-outline'} size={21} color={IOS.label} />
-          {!chat && hasTasks ? <View style={ui.notificationDot} /> : null}
+          {chat ? null : unread ? <View style={ui.notificationCount}><Text maxFontSizeMultiplier={1} style={ui.notificationCountText}>{unread > 99 ? '99+' : count(unread)}</Text></View>
+            : hasTasks ? <View style={ui.notificationDot} /> : null}
         </Tap>
         {wide ? null : <Tap accessibilityRole="button" accessibilityLabel={t('Cài đặt shop và giao diện')} onPress={onProfile} style={ui.circleButton}><AccountAvatar /></Tap>}
       </View>

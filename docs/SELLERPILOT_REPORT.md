@@ -65,7 +65,10 @@ Phạm vi bảo mật và giới hạn: [docs/security-audit/REPORT.md](security
 
 ## Giới hạn
 
-- Danh sách việc chỉ cập nhật khi app đang mở. Chưa có tác vụ nền hay thông báo đẩy.
+- Backend quét shop khi API đang chạy và báo ở mọi tab. Máy chủ tắt thì không có thông báo;
+  lần chạy lại sẽ báo phần phát sinh trong lúc tắt.
+- Thông báo đẩy khi đã tắt app cần bản cài riêng, dự án Expo và khóa APNs/FCM. Phần này mới
+  kiểm thử bằng API giả lập, chưa thử trên điện thoại thật.
 - Duyệt nhiều đơn là các giao dịch riêng, có thể thành công một phần. Mã thử lại được giữ khi
   bảng duyệt còn mở.
 - Nhập hàng và trả lời đánh giá vẫn làm ở màn hình tương ứng.

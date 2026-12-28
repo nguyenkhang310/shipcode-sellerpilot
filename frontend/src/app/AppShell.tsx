@@ -21,6 +21,13 @@ import { useTheme } from '../theme/ThemeProvider';
 import { inExtension, extensionCall } from '../integrations/extension';
 import { ExtensionBar } from '../integrations/ExtensionBar';
 import { useReducedMotion } from '../components/layout/useReducedMotion';
+import type { ShopNotification } from '../api/types';
+import { useLiveStageOpen } from '../features/assistant/live/stage';
+import { notificationText, openNotification, type NotificationKind } from '../features/notifications/content';
+import { NotificationBanner } from '../features/notifications/NotificationBanner';
+import { listenSystem, showSystem } from '../features/notifications/system';
+import { systemAlerts } from '../features/notifications/systemAlerts';
+import { useNotifications } from '../features/notifications/useNotifications';
 
 const PANEL_ROUTES: Partial<Record<MainTab, ManagementRoute>> = { products: { kind: 'products' }, orders: { kind: 'orders' }, shop: { kind: 'settings' } };
 const DashboardTab = memo(DashboardScreen);
@@ -37,17 +44,25 @@ function Scene({ name, active, children }: { name: MainTab; active: boolean; chi
 
 export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; onDarkModeChange: (value: boolean) => void }) {
   const { ui } = useTheme();
-  const { t } = useI18n();
+  const i18n = useI18n(), { t, language } = i18n;
   const wide = useWideLayout();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<MainTab>(() => initialTab() === 'assistant' ? 'assistant' : 'home');
   const [route, setRoute] = useState<ManagementRoute | null>(null);
   const { data, days, selectedDate, onDate, loading, refreshing, error, onDays, refresh, pullRefresh } = useManagement(tab === 'home');
   const [shopRevision, setShopRevision] = useState(0);
+  const [news, setNews] = useState<ShopNotification | null>(null);
+  const live = useLiveStageOpen();
+  const { items: notifications, unread, tasks: latestTasks, refresh: checkNotifications, markRead } = useNotifications(fresh => {
+    setNews(fresh[0] ?? null);
+    for (const item of fresh) { const { title, body } = notificationText(item, i18n); showSystem(item.kind, title, body); }
+  });
+  // The dashboard refreshes itself every few seconds; the other tabs rely on the notification check.
+  const tasks = tab === 'home' ? data?.tasks ?? latestTasks : latestTasks ?? data?.tasks;
   const refreshShop = useCallback(() => {
     setShopRevision(value => value + 1);
-    void refresh();
-  }, [refresh]);
+    void refresh(); void checkNotifications();
+  }, [refresh, checkNotifications]);
   const [toast, setToast] = useState('');
   const reduceMotion = useReducedMotion();
   const { visible: keyboardVisible } = useKeyboard();
@@ -70,6 +85,9 @@ export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; on
       .catch(() => showToast(t('Chưa mở được gian hàng. Kiểm tra kết nối với máy chạy shop.')));
   }, [showToast, t]);
   const openProfile = useCallback(() => { Keyboard.dismiss(); setRoute({ kind: 'settings' }); }, []);
+  const openNews = useCallback((kind: NotificationKind) => { Keyboard.dismiss(); setNews(null); openNotification(kind, setRoute, openStore); void markRead(); }, [openStore, markRead]);
+  useEffect(() => { void systemAlerts.restore(language); }, [language]);
+  useEffect(() => listenSystem(openNews, () => void checkNotifications()), [openNews, checkNotifications]);
   const newProduct = useCallback(() => ask('Đăng sản phẩm mới lên shop, giúp mình soạn tiêu đề và mô tả.'), [ask]);
   // Keep the avoiding view at screen origin. The safe area belongs INSIDE it;
   // otherwise frame.y already includes the top inset and an offset counts it twice.
@@ -77,8 +95,8 @@ export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; on
     <StatusBar style={darkMode ? 'light' : 'dark'} />
     {wide ? <SideNav tab={tab} onTab={switchTab} onProfile={openProfile} /> : null}
     <KeyboardFrame style={{ flex: 1 }}><View style={{ flex: 1, paddingTop: insets.top }}>
-      <TopBar tab={tab} hasTasks={Boolean(data && Object.values(data.tasks).some(value => value > 0))} onProfile={openProfile}
-        onTasks={() => { Keyboard.dismiss(); setRoute({ kind: 'tasks' }); }} onNewProduct={newProduct}
+      <TopBar tab={tab} unread={unread} hasTasks={Object.values(tasks ?? {}).some(value => value > 0)} onProfile={openProfile}
+        onTasks={() => { Keyboard.dismiss(); setNews(null); setRoute({ kind: 'tasks' }); void markRead(); }} onNewProduct={newProduct}
         onHistory={() => { Keyboard.dismiss(); chat.current?.openHistory(); }} onNewChat={() => { Keyboard.dismiss(); chat.current?.newConversation(); }} />
       {inExtension() ? <ExtensionBar /> : null}
       <View style={ui.host}>
@@ -89,7 +107,8 @@ export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; on
       {inExtension() ? null : <LiveStage reduceMotion={reduceMotion} />}
     </View></KeyboardFrame>
     {!keyboardVisible && !wide ? <BottomNav tab={tab} onTab={switchTab} reduceMotion={reduceMotion} /> : null}
-    {route ? <ManagementSheet revision={shopRevision} route={route} onClose={() => setRoute(null)} onOpen={setRoute} data={data} onAsk={ask} onStore={openStore} connectionError={error} refreshing={loading} darkMode={darkMode} onDarkMode={onDarkModeChange} onRefresh={refreshShop} /> : null}
+    {route ? <ManagementSheet revision={shopRevision} route={route} onClose={() => setRoute(null)} onOpen={setRoute} data={data} tasks={tasks} notifications={notifications} onAsk={ask} onStore={openStore} connectionError={error} refreshing={loading} darkMode={darkMode} onDarkMode={onDarkModeChange} onRefresh={refreshShop} /> : null}
+    {news && !live ? <NotificationBanner item={news} reduceMotion={reduceMotion} onOpen={() => openNews(news.kind)} onClose={() => setNews(null)} /> : null}
     {toast ? <View pointerEvents="none" accessibilityLiveRegion="polite" style={ui.toast}><Text style={ui.toastText}>{toast}</Text></View> : null}
   </View></View>;
 }

@@ -1,5 +1,7 @@
 import logging
+import traceback
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.ai.factory import create_provider
 from app.api.v1.router import router
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import LOCAL_WEB_ORIGIN, Settings
 from app.core.logging import configure_logging
 from app.core.security_headers import SecurityHeadersMiddleware
@@ -16,6 +19,7 @@ from app.db.session import build_engine
 from app.integrations.ute_mall import UTEMallRepository, ShopDatabaseError
 from app.services.chat_requests import ChatRequestManager
 from app.services.browser_connector import BrowserRequests
+from app.services.notifications import ShopWatcher
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configure_logging()
         engine = build_engine(settings.database_url)
         app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
-        app.state.live_sessions = set()
+        app.state.live_sessions = {}
         app.state.shop_repository = UTEMallRepository(
             settings.shop_database_path,
             settings.shop_timezone,
@@ -44,9 +48,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.chat_requests = manager
                 app.state.browser_requests = BrowserRequests()
                 manager.recover()
+                watcher = ShopWatcher(app.state.session_factory, app.state.shop_repository, settings)
+                watcher.start()
                 try:
                     yield
                 finally:
+                    await watcher.close()
                     await app.state.browser_requests.close()
                     await manager.close()
         finally:
@@ -64,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as error:
             return await unexpected_error(request, error)
 
+    app.add_middleware(BodyLimitMiddleware)
     if settings.enable_strict_security:
         app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
@@ -92,8 +100,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     @app.exception_handler(Exception)
-    async def unexpected_error(_request: Request, error: Exception) -> JSONResponse:
-        logger.error("Unhandled API exception: %s", type(error).__name__)
+    async def unexpected_error(request: Request, error: Exception) -> JSONResponse:
+        # Where it failed, without the message: that can quote a customer's details.
+        frames = traceback.extract_tb(error.__traceback__)
+        frame = next((item for item in reversed(frames) if '/app/' in item.filename.replace('\\', '/')), frames[-1] if frames else None)
+        place = f'{Path(frame.filename).name}:{frame.lineno}' if frame else 'unknown'
+        route = getattr(request.scope.get('route'), 'path', 'unmatched')
+        logger.error("Unhandled API exception: %s at %s (%s %s)", type(error).__name__, place, request.method, route)
         return JSONResponse(status_code=500, content={"detail": {
             "code": "internal_error", "message": "Hệ thống vừa gặp lỗi. Bạn thử lại sau một chút nhé.",
         }})

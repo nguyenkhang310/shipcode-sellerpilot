@@ -2,7 +2,7 @@ import { apiRequest, API_URL } from './client';
 import { ChatData, PriceProposal, ProductDraft, ProductEditProposal, ManagementData, StorePage, StoreProduct, StoreOrder, OrderDetail, OrderChanges, ConversationSummary, ConversationDetail } from './types';
 import { createMessageId, recoverChatRequest } from './chatRequests';
 import type { AppLanguage } from '../i18n/languages';
-import type { ProductDetail, ProductChanges } from './types';
+import type { NotificationFeed, ProductDetail, ProductChanges } from './types';
 
 export function decideProductEdit(id: number, decision: 'confirm' | 'reject') {
   return apiRequest<ProductEditProposal>(`/product-edits/${id}/${decision}`, { method: 'POST' });
@@ -29,6 +29,10 @@ export async function sendSellerMessage(message: string, signal?: AbortSignal, c
 }
 
 export const getManagement = (days: number, signal?: AbortSignal, date?: string | null) => apiRequest<ManagementData>('/management/dashboard?' + new URLSearchParams({days: String(days), ...(date ? {date} : {})}), { signal });
+export const getNotifications = () => apiRequest<NotificationFeed>('/notifications');
+export const readNotifications = (upTo: number) => apiRequest<NotificationFeed>('/notifications/read', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ up_to: upTo }) });
+export const registerPushDevice = (token: string, language: AppLanguage) => apiRequest('/notifications/devices', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ token, language }) });
+export const removePushDevice = (token: string) => apiRequest('/notifications/devices/remove', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ token }) });
 export const getProduct = (id: number, signal?: AbortSignal) => apiRequest<ProductDetail>('/management/products/' + id, {signal});
 export const archiveProduct = (id: number, version: string, requestId: string) => apiRequest<ProductDetail>(`/management/products/${id}/archive`, {
   method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({expected_version: version, request_id: requestId}), timeoutMs: 20000,

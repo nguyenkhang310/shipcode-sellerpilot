@@ -601,6 +601,9 @@ export const en = {
   'Bản nháp đã đóng.': 'The draft is closed.',
   'Sản phẩm đã đăng nên không thể hủy bản nháp.':
     'The product is already published, so the draft can’t be cancelled.',
+  'Dữ liệu gửi lên quá lớn. Bạn chọn ảnh nhỏ hơn rồi thử lại nhé.':
+    'That upload is too large. Choose smaller photos and try again.',
+  'Sản phẩm này không còn trong shop.': 'This product is no longer in the shop.',
 
   // Reports in the chat
   'Số liệu': 'Table',
@@ -739,6 +742,12 @@ export const en = {
     'One Gemini key is listed with two different project IDs.',
   'Đã có phiên Live đang mở. Đóng phiên cũ rồi thử lại.':
     'A Live session is already open. Close it and try again.',
+  'Đang có nhiều phiên Live cùng mở. Bạn thử lại sau nhé.':
+    'Many Live sessions are open right now. Please try again later.',
+  'Live vừa được mở lại ở nơi khác nên phiên này đã dừng.':
+    'Live was reopened elsewhere, so this session has ended.',
+  'Dữ liệu shop tạm thời chưa đọc được. Bạn thử lại sau một chút nhé.':
+    'Shop data can’t be read right now. Please try again shortly.',
   'Cài đặt giọng hoặc ngôn ngữ Live không hợp lệ.': 'Invalid Live voice or language setting.',
   'Cuộc trò chuyện Live không hợp lệ.': 'Invalid Live conversation.',
   'Phiên Live đã hết thời gian. Bạn có thể mở lại để tiếp tục.':
@@ -947,4 +956,29 @@ export const en = {
   'Ảnh và giọng nói được gửi cho AI xử lý. Tránh gửi thông tin riêng tư.':
     'Photos and voice are sent to AI for processing. Avoid sharing private details.',
   'Xem trước, chọn đơn rồi xác nhận': 'Preview, select, then confirm',
+
+  // Notifications
+  'Việc cần xử lý, {count} thông báo mới': 'Tasks, {count} new notification{s}',
+  '{count} đơn mới chờ xác nhận': '{count} new order{s} to confirm',
+  '{count} sản phẩm vừa hết hàng': '{count} product{s} just sold out',
+  '{count} đánh giá 1–2 sao mới': '{count} new 1–2 star review{s}',
+  'Thông báo': 'Notifications',
+  'Mới': 'New',
+  'Chưa có thông báo. SellerPilot sẽ báo khi có đơn mới, hàng sắp hết hoặc đánh giá 1–2 sao.':
+    'No notifications yet. SellerPilot will tell you about new orders, low stock and 1–2 star reviews.',
+  'Thông báo ngoài app': 'Notifications outside the app',
+  'Báo đơn mới, hàng sắp hết và đánh giá thấp khi bạn đang ở tab khác. Cần giữ SellerPilot mở.':
+    'Alerts you to new orders, low stock and poor reviews while you’re in another tab. Keep SellerPilot open.',
+  'Báo đơn mới, hàng sắp hết và đánh giá thấp cả khi đã đóng app. Không hiện tên khách hay số tiền.':
+    'Alerts you to new orders, low stock and poor reviews even when the app is closed. Customer names and amounts are never shown.',
+  'Thông báo đang bị chặn. Bật lại trong cài đặt của thiết bị hoặc trình duyệt.':
+    'Notifications are blocked. Allow them in your device or browser settings.',
+  'Expo Go không nhận thông báo đẩy, cần bản cài riêng. App vẫn báo ngay khi đang mở.':
+    'Expo Go can’t receive push notifications; an installed build is needed. The app still alerts you while it’s open.',
+  'Bản cài này chưa gắn dự án Expo nên chưa nhận được thông báo đẩy. App vẫn báo ngay khi đang mở.':
+    'This build isn’t linked to an Expo project, so it can’t receive push notifications yet. The app still alerts you while it’s open.',
+  'Trình duyệt này không hỗ trợ thông báo. App vẫn báo ngay khi đang mở.':
+    'This browser doesn’t support notifications here. The app still alerts you while it’s open.',
+  'Chưa đổi được thông báo. Kiểm tra kết nối rồi thử lại.':
+    'Couldn’t change notifications. Check your connection and try again.',
 };

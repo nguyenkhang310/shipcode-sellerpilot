@@ -8,7 +8,9 @@ from threading import Event
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from pydantic import SecretStr
+from sqlalchemy.exc import OperationalError
 from starlette.websockets import WebSocketDisconnect
 from uuid import uuid4
 from websockets.datastructures import Headers
@@ -17,6 +19,7 @@ from websockets.frames import Close
 from websockets.http11 import Response
 
 from app.api.v1.endpoints import live
+from app.integrations.ute_mall import ShopDatabaseError
 from app.models.agent_run import AgentRun
 from app.models.product_draft import ProductDraft
 from app.services.advisor import forget_memory
@@ -1652,3 +1655,98 @@ def test_chinese_approval_publishes_only_the_reviewed_change(secured):
     asyncio.run(run())
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT price FROM product_variant WHERE sku='SEED-PHONE'").fetchone() == (500000,)
+
+
+def test_a_reconnecting_phone_takes_over_its_unfinished_session(secured, monkeypatch):
+    client, _ = secured
+    token, conversation_id = live_token(client), str(uuid4())
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: GeminiFixture())
+    opening = {'type': 'auth', 'token': token, 'conversation_id': conversation_id}
+
+    with client.websocket_connect('/api/v1/live') as lost:
+        lost.send_json(opening)
+        assert lost.receive_json()['type'] == 'ready'
+        # Another conversation cannot push this one aside.
+        with client.websocket_connect('/api/v1/live') as other:
+            other.send_json({**opening, 'conversation_id': str(uuid4())})
+            assert other.receive_json()['message'] == 'Đã có phiên Live đang mở. Đóng phiên cũ rồi thử lại.'
+        # The same conversation is the phone coming back on another network.
+        with client.websocket_connect('/api/v1/live') as back:
+            back.send_json(opening)
+            assert back.receive_json()['type'] == 'ready'
+            assert lost.receive_json() == {'type': 'ended',
+                                           'message': 'Live vừa được mở lại ở nơi khác nên phiên này đã dừng.'}
+            assert len(client.app.state.live_sessions) == 1
+            back.send_json({'type': 'finish'})
+            assert back.receive_json()['type'] in ('interrupted', 'finished')
+    assert not client.app.state.live_sessions
+
+
+@pytest.mark.parametrize('failure', [
+    HTTPException(409, detail={'code': 'conversation_busy', 'message': 'Hội thoại đang xử lý một tin nhắn.'}),
+    ShopDatabaseError('locked'), OperationalError('INSERT', {}, Exception('database is locked')),
+])
+def test_a_failed_listing_step_is_spoken_and_keeps_live_open(secured, monkeypatch, failure):
+    client, _ = secured
+    token, conversation_id, attempts = live_token(client), str(uuid4()), []
+
+    async def listing_copy(*_):
+        attempts.append(1)
+        raise failure
+
+    class Voice(GeminiFixture):
+        async def send(self, value):
+            packet = json.loads(value)
+            self.sent.append(packet)
+            realtime = packet.get('realtimeInput', {})
+            if 'activityEnd' in realtime:
+                await self.events.put(json.dumps({'serverContent': {
+                    'inputTranscription': {'text': 'Tiêu đề là Bàn phím cơ nhỏ gọn.', 'finished': True},
+                    'generationComplete': True, 'turnComplete': True}}))
+            elif 'text' in realtime:
+                await self.events.put(json.dumps({'serverContent': {
+                    'outputTranscription': {'text': 'Mình chưa làm được.', 'finished': True},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]},
+                    'generationComplete': True, 'turnComplete': True}}))
+
+    upstream = Voice()
+    monkeypatch.setattr(LiveActions, 'listing_copy', listing_copy)
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: upstream)
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': token, 'conversation_id': conversation_id, 'turn_protocol': 1})
+        assert socket.receive_json()['type'] == 'ready'
+        socket.send_json({'type': 'speech_start'})
+        socket.send_json({'type': 'audio', 'rate': 16000, 'data': 'AAA='})
+        socket.send_json({'type': 'turn'})
+        events = []
+        while not events or events[-1]['type'] != 'turn_saved':
+            events.append(socket.receive_json())
+            assert events[-1]['type'] != 'error' and len(events) < 20, events
+        socket.send_json({'type': 'finish'})
+        assert socket.receive_json()['type'] == 'finished'
+    assert len(attempts) == 1
+    spoken = [packet['realtimeInput']['text'] for packet in upstream.sent if 'text' in packet.get('realtimeInput', {})]
+    expected = failure.detail['message'] if isinstance(failure, HTTPException) else 'Dữ liệu shop tạm thời chưa đọc được.'
+    assert len(spoken) == 1 and expected in spoken[0]
+    assert expected in events[-1]['turn']['response']['answer']
+
+
+def test_live_explains_an_unreachable_shop_and_unreadable_opening(secured, monkeypatch):
+    client, _ = secured
+    token = live_token(client)
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_bytes(b'not text')
+        assert socket.receive_json()['type'] == 'error'
+
+    async def unreachable(*_, **__):
+        raise ShopDatabaseError('no such file')
+
+    monkeypatch.setattr(live, 'connect_live', unreachable)
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': token})
+        assert socket.receive_json() == {'type': 'error', 'retryable': True,
+            'message': 'Dữ liệu shop tạm thời chưa đọc được. Bạn thử lại sau một chút nhé.'}
+    assert not client.app.state.live_sessions

@@ -140,3 +140,38 @@ def test_ollama_timeout_is_degraded():
             return await OllamaClient(http, "qwen3:4b-instruct").check_health()
 
     assert asyncio.run(run()).availability == "unavailable"
+
+
+def test_oversized_requests_are_refused_before_they_are_read(client):
+    big = b'{"message":"' + b'a' * (1024 * 1024) + b'"}'
+    headers = {'Content-Type': 'application/json', 'Origin': 'http://localhost:8081'}
+    refused = client.post('/api/v1/chat', content=big, headers=headers)
+    assert refused.status_code == 413
+    assert refused.json()['detail']['code'] == 'request_too_large'
+    # A browser can read the reason.
+    assert refused.headers['access-control-allow-origin'] == 'http://localhost:8081'
+
+    def chunks():
+        for _ in range(3):
+            yield b'a' * (512 * 1024)
+
+    streamed = client.post('/api/v1/chat', content=chunks(), headers=headers)
+    assert (streamed.status_code, streamed.json()) == (413, refused.json())
+    assert streamed.headers['access-control-allow-origin'] == 'http://localhost:8081'
+    # Photos may be large, but only from a signed-in seller.
+    photos = b'{"images_base64":["' + b'A' * (2 * 1024 * 1024) + b'"]}'
+    upload = '/api/v1/product-drafts/images-data'
+    assert client.post(upload, content=photos, headers=headers).status_code == 413
+    assert client.post(upload, content=photos, headers={**headers, 'Authorization': 'Bearer x'}).status_code == 422
+
+
+def test_unexpected_errors_are_logged_with_their_place_but_not_their_text(client, monkeypatch, caplog):
+    def broken(*_args, **_kwargs):
+        raise KeyError('Nguyễn Văn A 0912345678')
+
+    monkeypatch.setattr('app.integrations.management.products', broken)
+    failed = client.get('/api/v1/management/products')
+    assert failed.status_code == 500 and failed.json()['detail']['code'] == 'internal_error'
+    line = next(record.getMessage() for record in caplog.records if 'Unhandled API exception' in record.getMessage())
+    assert 'KeyError at management.py:' in line and '/management/products)' in line
+    assert '0912345678' not in caplog.text

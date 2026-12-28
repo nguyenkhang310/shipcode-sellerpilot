@@ -1,5 +1,4 @@
 import json
-import logging
 from datetime import datetime
 from uuid import UUID
 
@@ -177,10 +176,7 @@ async def delete_conversation(conversation_id: UUID, request: Request,
                     'message': 'Cuộc trò chuyện đã được xóa.'}), updated_at=datetime.utcnow()))
             session.commit()
             for draft in drafts:
-                try:
-                    delete_draft_images(draft, request.app.state.settings.shop_product_upload_dir)
-                except OSError:
-                    logging.getLogger(__name__).warning('Could not remove images from deleted draft %s', draft.id)
+                delete_draft_images(draft, request.app.state.settings.shop_product_upload_dir)
     finally:
         manager.deleting.discard(deleting_key)
     return {'data': {'id': identifier, 'deleted': True}}

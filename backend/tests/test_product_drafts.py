@@ -587,3 +587,31 @@ def test_cost_clarification_during_draft_is_not_used_as_selling_price(tmp_path):
         with client.app.state.session_factory() as session:
             draft = session.get(ProductDraft, uploaded['product_draft']['id'])
             assert draft.price_vnd is None
+
+
+def test_photos_survive_a_cancellation_that_was_never_saved(tmp_path):
+    client, _shop_path, upload_dir = make_client(tmp_path)
+
+    class Translator(OfflineProvider):
+        broken = True
+
+        async def translate(self, text, *, target, previous=None, correction=None):
+            if target == 'Vietnamese':
+                return 'Hủy bản nháp'
+            if self.broken:
+                raise RuntimeError('connection lost')
+            return 'The draft and its photos are gone.'
+
+    with client:
+        provider = client.app.state.ai_provider = Translator()
+        uploaded = client.post('/api/v1/product-drafts', files={
+            'image': ('phone.png', b'\x89PNG\r\n\x1a\n' + b'photo', 'image/png')}).json()['data']
+        message = {'message': 'Please scrap this draft', 'language': 'en', 'conversation_id': uploaded['conversation_id']}
+        assert client.post('/api/v1/chat', json=message).status_code == 500
+        assert client.get(uploaded['product_draft']['preview_url'].join(('/api/v1', ''))).status_code == 200
+        assert len(list(upload_dir.iterdir())) == 1
+
+        provider.broken = False
+        reply = client.post('/api/v1/chat', json=message).json()['data']
+        assert reply['product_draft']['status'] == 'cancelled'
+        assert not list(upload_dir.iterdir())

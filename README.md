@@ -365,9 +365,9 @@ vào bản nháp ngay khi chọn xong. Khi trợ lý đọc lại thông tin, b�
 «xác nhận đăng» để đăng vào gian hàng đang dùng. Nếu không chọn ảnh mới, Live
 giữ lại các ảnh đã có trong bản nháp.
 
-Live phát lời chào lưu sẵn theo ngôn ngữ và giọng đã chọn trong lúc kết nối.
-Tiếng Trung chưa có lời chào lưu sẵn. Micro bắt đầu nghe sau lời chào. Dùng nút mic để tắt hoặc bật trong phiên và
-chỉnh âm lượng bằng nút âm lượng của thiết bị. Live tối đa 3 phút. Bản chép lời và báo cáo
+Live phát lời chào lưu sẵn theo ngôn ngữ (Việt, Anh, Trung) và giọng đã chọn trong lúc
+kết nối. Micro bắt đầu nghe sau lời chào. Khi điện thoại đổi mạng, Live nối lại đúng cuộc
+trò chuyện và phiên cũ tự đóng. Dùng nút mic để tắt hoặc bật trong phiên và chỉnh âm lượng bằng nút âm lượng của thiết bị. Live tối đa 3 phút. Bản chép lời và báo cáo
 được lưu trong cùng cuộc chat. SellerPilot không lưu bản ghi âm Live.
 
 Khi Gemini báo hết tín dụng trả trước hoặc giới hạn lượt dùng, Live thử các khóa
@@ -457,6 +457,32 @@ Lệnh này kiểm tra app và web dùng chung database, kiểm tra cổng, ch�
 API tự nạp lại khi sửa file Python trong `backend/app`, để tránh app tiếp tục gọi code cũ. Khi trình diễn cần giữ tiến trình cố định, dùng `npm run demo -- --no-reload`; sau khi cập nhật code phải dừng và chạy lại. Đừng sửa code trong lúc đang gửi yêu cầu AI vì việc nạp lại có thể ngắt yêu cầu đó. Thay `.env` hoặc prompt `.md` vẫn cần khởi động lại. Endpoint `/api/v1/health` có `capabilities` để kiểm tra bản đang chạy hỗ trợ nhận thêm ảnh (`draft_image_append`), bỏ ảnh trùng nội dung (`draft_image_dedup`) và gửi đúng ngữ cảnh ảnh bổ sung cho AI (`draft_image_context_v2`).
 
 Launcher tự dùng IP LAN hiện tại để tránh cấu hình IP cũ trong `frontend/.env`. Nếu muốn dùng URL riêng, khai báo `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_STORE_URL` trong môi trường terminal trước khi chạy. iPhone cần cùng Wi-Fi với máy; lần gọi Qwen đầu tiên vẫn có thể chậm vì nạp model từ HDD.
+
+### Thông báo cho người bán
+
+Backend tự xem shop mỗi 15 giây (`NOTIFICATION_SCAN_SECONDS`, `0` là tắt) và báo ba việc:
+đơn mới chờ xác nhận, sản phẩm sắp hết hoặc vừa hết hàng, đánh giá 1–2 sao chưa trả lời.
+Lần xem đầu tiên chỉ ghi mốc, không báo lại dữ liệu cũ.
+
+- **Trong app:** thẻ báo hiện ở mọi tab, chuông trên đầu màn hình mở 30 thông báo gần nhất.
+  Bấm vào để mở đúng đơn hàng, tồn kho hoặc đánh giá.
+- **Trình duyệt trên máy tính:** bật ở **Shop → Thông báo ngoài app**. Tab ẩn vẫn báo được, đóng hẳn
+  tab thì không. Trình duyệt chỉ cho phép trên HTTPS hoặc `localhost`.
+- **Điện thoại đã tắt app:** cần bản cài riêng. Expo Go không nhận thông báo đẩy.
+
+Để bật thông báo đẩy trên điện thoại, làm một lần:
+
+1. Tạo tài khoản Expo, vào `frontend/` chạy `npx eas-cli@latest init`. Lệnh này ghi
+   `extra.eas.projectId` vào `app.json`.
+2. Chạy `npx eas-cli@latest credentials` để thêm khóa đẩy: APNs cho iPhone (cần tài khoản
+   Apple Developer trả phí), FCM V1 và `google-services.json` cho Android.
+3. Cài bản riêng lên máy: trên Mac có Xcode chạy `npm run ios:native`, hoặc dùng
+   `npx eas-cli@latest build --profile preview` với `EXPO_PUBLIC_API_URL` là địa chỉ API mà
+   điện thoại truy cập được. Sau đó bật **Shop → Thông báo ngoài app**.
+
+Thông báo đẩy đi qua máy chủ Expo rồi tới Apple/Google. Nội dung chỉ có số lượng và mã SKU,
+không có tên khách, số điện thoại, địa chỉ hay số tiền. Đăng xuất sẽ ngừng gửi tới máy đó.
+[Hướng dẫn của Expo](https://docs.expo.dev/push-notifications/push-notifications-setup/).
 
 ### Tạo đơn tự động trong buổi demo
 
@@ -655,6 +681,7 @@ Kiểm tra UTE MALL từ root:
 "UTE MALL/.venv/bin/python" "UTE MALL/tests/bootstrap_test.py"
 "UTE MALL/.venv/bin/python" -W ignore "UTE MALL/tests/commerce_test.py"
 "UTE MALL/.venv/bin/python" -W ignore "UTE MALL/tests/demo_reviews_test.py"
+"UTE MALL/.venv/bin/python" -W ignore "UTE MALL/tests/password_security_test.py"
 ```
 
 Commerce test tạo bản sao SQLite tạm và thay thông tin đăng nhập **chỉ trong bản sao**. Backend tests cũng dùng database tạm; không gọi model bên ngoài. CI chạy kiểm tra TypeScript, API transport, extension, export web/iOS, backend và tạo demo UTE MALL mới để kiểm tra quy trình mua–bán cùng dữ liệu đánh giá.
@@ -728,6 +755,8 @@ backend/tests/fixtures/        Bộ ca kiểm thử ý định, không nạp và
 | iPhone không kết nối | Cùng Wi-Fi, IP LAN đúng, API bind `0.0.0.0`, firewall cho phép cổng 8000/5011; restart Expo sau sửa `.env`. |
 | Chat phản hồi dự phòng | Kiểm tra health, chạy `npm run ai:check` với provider đã cấu hình và đọc `fallback_reason`/`stage` trong log. |
 | `no such table: chat_request` | Từ `backend/`, chạy `.venv/bin/alembic upgrade head`, rồi restart API. |
+| Danh sách thông báo báo lỗi `503` | Database của API chưa có bảng mới. Dừng rồi chạy lại `npm run demo`, lệnh này tự chạy migration. |
+| Gửi ảnh báo dữ liệu quá lớn (`413`) | Mỗi sản phẩm tối đa 6 ảnh, mỗi ảnh tối đa 8 MB. Chọn ảnh nhỏ hơn. |
 | Shop database không tồn tại | Chạy bootstrap UTE MALL trước API; không sửa tên thư mục bằng tay. |
 | Chọn ảnh nhưng chưa gửi | Đây là bản đính kèm. Nhập yêu cầu rồi bấm nút gửi; chọn ảnh không tự đăng hàng. |
 | Không nhớ mật khẩu `utech` | Hỏi người đã bootstrap máy đó; không có mật khẩu chung trong GitHub. Giữ nguyên DB, không seed đè để đổi mật khẩu. |

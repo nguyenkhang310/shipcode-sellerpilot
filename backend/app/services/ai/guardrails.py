@@ -2,11 +2,11 @@
 Best-effort controls for outbound text and reviewed actions:
 - Prompt injection & jailbreak detection
 - PII / sensitive data redaction prior to outbound API calls
-- Tool-calling Human-in-the-loop authorization gates
+Shop writes are gated where they happen: a proposal the seller confirms in chat, or a
+read-back that LiveActions.decision_for accepts only with the matching spoken phrase.
 """
 import re
 from inspect import iscoroutinefunction
-from typing import Any
 from unicodedata import normalize
 
 from pydantic import BaseModel
@@ -46,15 +46,6 @@ VN_PHONE_PATTERN = re.compile(r"(?<![\w.,])(?:\+84[ .-]?|0)[35789](?:[ .-]?\d){8
 BEARER_TOKEN_PATTERN = re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE)
 API_KEY_PATTERN = re.compile(r"(?:api[_-]?key|secret|password)[\"'\s:=]+([A-Za-z0-9_\-]{16,})", re.IGNORECASE)
 
-# Dangerous mutating tools requiring explicit human confirmation
-CRITICAL_TOOLS = {
-    "update_price",
-    "apply_price_change",
-    "delete_product",
-    "publish_draft",
-    "modify_stock",
-    "cancel_order", "order", "publish", "edit", "archive", "price", "memory", "cancel_draft",
-}
 
 def detect_prompt_injection(prompt: str) -> bool:
     """Returns True if the input contains prompt injection or jailbreak indicators."""
@@ -115,12 +106,6 @@ def redact_sensitive_pii(text: str, contacts: dict[str, str] | None = None) -> s
     scrubbed = VN_PHONE_PATTERN.sub(mask('PHONE'), scrubbed)
     scrubbed = BEARER_TOKEN_PATTERN.sub("Bearer [REDACTED_TOKEN]", scrubbed)
     return API_KEY_PATTERN.sub('[REDACTED_SECRET]', scrubbed)
-
-def validate_tool_execution(tool_name: str, arguments: dict[str, Any], confirmed_by_user: bool = False) -> tuple[bool, str]:
-    """Enforces human-in-the-loop confirmation for any destructive or financial tool call."""
-    if tool_name in CRITICAL_TOOLS and confirmed_by_user is not True:
-        return False, f"Thao tác nhạy cảm '{tool_name}' bắt buộc phải có sự xác nhận rõ ràng của chủ shop trước khi thực thi."
-    return True, "Thao tác hợp lệ."
 
 
 _PRIVATE = {'shipping_phone', 'shipping_name', 'shipping_address', 'customer_name',

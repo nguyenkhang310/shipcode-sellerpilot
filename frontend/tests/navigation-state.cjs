@@ -19,7 +19,8 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
  const renders={dashboard:0,assistant:0,products:0,orders:0,settings:0,dock:0},mounts={assistant:0};
  let dashboard={days:1,selectedDate:null,data:{tasks:{},order_count:1},loading:false,refreshing:false,error:'',onDate(){},onDays(){},refresh(){},pullRefresh(){}};
  const ui={outer:{},app:{},host:{},scene:{position:'absolute'},header:{}};
- let wide=false,typing=false;
+ let wide=false,typing=false,live=false,announce,opened;const system=[],read=[];
+ const feed={items:[],unread:0,tasks:undefined,refresh:async()=>{},markRead:async()=>{read.push(1);}};
  function Dashboard(){renders.dashboard++;return React.createElement('Dashboard');}
  const Assistant=React.forwardRef(function Assistant(props,ref){
   renders.assistant++;const [draft,setDraft]=React.useState('');
@@ -41,6 +42,12 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
   '../integrations/ExtensionBar':{},'../i18n/LanguageProvider':{useI18n},
   '../components/layout/SideNav':{SideNav:'SideNav'},'../components/layout/useLayout':{useWideLayout:()=>wide},
   '../components/layout/KeyboardFrame':{KeyboardFrame:'KeyboardFrame'},'../components/layout/useKeyboard':{useKeyboard:()=>({visible:typing})},
+  '../features/assistant/live/stage':{useLiveStageOpen:()=>live},
+  '../features/notifications/content':{notificationText:item=>({title:item.kind,body:''}),openNotification:(kind,open)=>open({kind})},
+  '../features/notifications/NotificationBanner':{NotificationBanner:'Banner'},
+  '../features/notifications/system':{listenSystem:open=>{opened=open;return()=>{};},showSystem:(...shown)=>system.push(shown)},
+  '../features/notifications/systemAlerts':{systemAlerts:{restore:async()=>{}}},
+  '../features/notifications/useNotifications':{useNotifications:onNews=>{announce=onNews;return feed;}},
   '../features/assistant/live/LiveStage':{LiveStage:'LiveStage'},'../components/layout/useReducedMotion':{useReducedMotion:()=>false},
  });
  const props={darkMode:false,onDarkModeChange(){}};let root;
@@ -71,6 +78,16 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
   assert.equal(root.root.findAllByType('Dock').length,0,'The dock never sits between the composer and the keyboard');
   typing=false;wide=true;await act(async()=>root.update(React.createElement(AppShell,props)));
   assert.equal(root.root.findAllByType('Dock').length,0);assert.equal(root.root.findAllByType('SideNav').length,1);
+  // News keeps every tab as it is, waits while the Live light covers the header and opens the right list.
+  const quiet={...renders};
+  await act(async()=>announce([{id:7,kind:'orders'},{id:6,kind:'inventory'}]));
+  assert.equal(root.root.findByType('Banner').props.item.id,7);assert.deepEqual(system.map(item=>item[0]),['orders','inventory']);
+  assert.deepEqual({...renders},quiet);
+  live=true;await act(async()=>root.update(React.createElement(AppShell,props)));assert.equal(root.root.findAllByType('Banner').length,0);
+  live=false;await act(async()=>root.update(React.createElement(AppShell,props)));
+  await act(async()=>root.root.findByType('Banner').props.onOpen());
+  assert.equal(root.root.findAllByType('Banner').length,0);assert.equal(read.length,1);
+  await act(async()=>opened('inventory'));assert.equal(read.length,2,'A tapped phone alert opens its list as well');
   await act(async()=>root.root.findByType('SideNav').props.onTab('assistant'));
   assert.equal(root.root.findByType('Chat').props.draft,'Giữ bản nháp này','Changing the window width keeps the unsent message');
  }finally{await act(async()=>root.unmount());}

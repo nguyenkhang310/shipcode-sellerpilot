@@ -22,7 +22,7 @@ chối ở lượt truy cập kế tiếp. Chỉ người có quyền truy cập
 chủ mới được dùng lệnh này; đây không phải API khôi phục mật khẩu công khai.
 
 Sau khi cập nhật code, cài dependency backend/frontend theo README rồi khởi động
-lại `npm run demo`. Script tự chạy migration `20261021_12` trước API. Không chạy
+lại `npm run demo`. Script tự chạy mọi migration còn thiếu trước API. Không chạy
 lại bootstrap trên dữ liệu đang dùng.
 
 ## Bật Face ID trên iPhone
@@ -92,6 +92,9 @@ cũ khi chưa có mật khẩu gốc và không đặt lại mật khẩu tự �
   qua static công khai; ảnh được gắn vào sản phẩm đã đăng vẫn là ảnh catalog.
 - Đăng nhập giới hạn bền vững trong SQLite: 10 lượt/tài khoản và 60 lượt/IP
   trong 15 phút. `429` trả `Retry-After`. Tên đăng nhập/IP trong bộ đếm được băm.
+  Đăng nhập đúng sẽ xóa bộ đếm của tài khoản đó.
+- Mã thông báo đẩy của điện thoại gắn với phiên đăng nhập. Phiên bị thu hồi, hết hạn hoặc
+  mất quyền quản lý shop thì máy chủ ngừng gửi tới máy đó.
 - Extension local chuyển Bearer qua RPC; extension Shopee thật giữ luồng token
   connector và ràng buộc tab/tài khoản riêng, không nhận quyền shop local.
 

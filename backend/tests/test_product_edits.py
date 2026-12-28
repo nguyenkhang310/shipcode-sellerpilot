@@ -138,3 +138,14 @@ def test_unique_product_name_can_resolve_edit_without_asking_for_sku_again(edit_
     edit_client.app.state.ai_provider=RewriteAI()
     result=edit_client.post('/api/v1/chat',json={'message':'Tối ưu mô tả cho Áo thun trơn'}).json()['data']
     assert result['product_edit_proposal']['sku']=='P001'
+
+
+def test_edit_of_a_vanished_product_is_closed_instead_of_staying_open(edit_client,shop_db_path):
+    proposal=propose(edit_client,{'stock':9})
+    with sqlite3.connect(shop_db_path) as connection:
+        connection.execute('DELETE FROM product_variant WHERE id=1')
+    confirm=f"/api/v1/product-edits/{proposal['id']}/confirm"
+    answer=edit_client.post(confirm)
+    assert answer.status_code==409 and answer.json()['detail']['message']=='Sản phẩm này không còn trong shop.'
+    with edit_client.app.state.session_factory() as session:
+        assert session.get(ProductEditProposal,proposal['id']).status=='conflict'

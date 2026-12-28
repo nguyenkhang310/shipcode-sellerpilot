@@ -4,11 +4,14 @@ Verifies all 17 security units mapped from Cloudflare security-audit-skill:
 - WEB-PROTOCOL-AND-AUTH.md: SQL Injection resilience, SSRF private IP blocking, Auth token boundaries.
 - AI-AND-LLM.md: Prompt injection guardrails, PII redaction, Tool execution gates.
 """
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 from app.main import create_app
 from app.core.config import Settings
 from app.core.security_headers import is_safe_external_url
-from app.services.ai.guardrails import detect_prompt_injection, sanitize_ai_prompt, redact_sensitive_pii, validate_tool_execution
+from app.services.live_actions import LiveActions, Review
+from app.services.ai.guardrails import detect_prompt_injection, sanitize_ai_prompt, redact_sensitive_pii
 
 
 def test_sec_unit_01_clickjacking_mitigation():
@@ -69,13 +72,14 @@ def test_sec_unit_17_ai_pii_redaction():
     assert "[REDACTED_TOKEN]" in scrubbed
 
 
-def test_sec_unit_17_tool_execution_safety_gate():
-    """Confirms destructive catalog operations require explicit user confirmation."""
-    # Attempt unauthorized critical tool execution
-    allowed, message = validate_tool_execution("update_price", {"product_id": 1, "new_price": 50000}, confirmed_by_user=False)
-    assert allowed is False
-    assert "bắt buộc phải có sự xác nhận" in message
-
-    # Allowed when user explicitly confirmed
-    allowed, _ = validate_tool_execution("update_price", {"product_id": 1, "new_price": 50000}, confirmed_by_user=True)
-    assert allowed is True
+def test_sec_unit_17_spoken_changes_need_a_read_back_and_the_matching_phrase():
+    """Live changes the shop only after reading the change back and hearing its own approval phrase."""
+    actions = LiveActions.__new__(LiveActions)
+    actions.history = SimpleNamespace(unclear=False, language='vi')
+    actions.pending = Review('publish', {'id': 1}, 'Bạn nói «xác nhận đăng» để mình đăng ngay.')
+    assert actions.decision_for('xác nhận đăng', finished=True) is None  # Not read back yet.
+    actions.pending.armed = True
+    assert actions.decision_for('xác nhận đăng', finished=False) is None  # Still speaking.
+    assert actions.decision_for('xác nhận xóa sản phẩm', finished=True) is None  # Another action's phrase.
+    assert actions.decision_for('ok', finished=True) is None
+    assert actions.decision_for('xác nhận đăng', finished=True) == (actions.pending, False)

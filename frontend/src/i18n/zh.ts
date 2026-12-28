@@ -551,6 +551,8 @@ export const zh: Record<keyof typeof en, string> = {
   'Bản nháp đã thay đổi.': '草稿已变化。',
   'Bản nháp đã đóng.': '草稿已关闭。',
   'Sản phẩm đã đăng nên không thể hủy bản nháp.': '商品已发布，无法取消草稿。',
+  'Dữ liệu gửi lên quá lớn. Bạn chọn ảnh nhỏ hơn rồi thử lại nhé.': '上传的数据过大，请选择较小的图片后重试。',
+  'Sản phẩm này không còn trong shop.': '该商品已不在店铺中。',
 
   // Reports in the chat
   'Số liệu': '数据表',
@@ -675,6 +677,9 @@ export const zh: Record<keyof typeof en, string> = {
   'Live cần GEMINI_API_KEY trong .env của máy chủ.': 'Live 需要在服务器的 .env 中配置 GEMINI_API_KEY。',
   'Một key Gemini đang được khai báo với hai Project ID khác nhau.': '同一个 Gemini 密钥配置了两个不同的项目 ID。',
   'Đã có phiên Live đang mở. Đóng phiên cũ rồi thử lại.': '已有 Live 会话正在进行，请关闭后重试。',
+  'Đang có nhiều phiên Live cùng mở. Bạn thử lại sau nhé.': '当前打开的 Live 会话较多，请稍后再试。',
+  'Live vừa được mở lại ở nơi khác nên phiên này đã dừng.': 'Live 已在其他地方重新打开，此会话已结束。',
+  'Dữ liệu shop tạm thời chưa đọc được. Bạn thử lại sau một chút nhé.': '暂时无法读取店铺数据，请稍后再试。',
   'Cài đặt giọng hoặc ngôn ngữ Live không hợp lệ.': 'Live 的声音或语言设置无效。',
   'Cuộc trò chuyện Live không hợp lệ.': 'Live 对话无效。',
   'Phiên Live đã hết thời gian. Bạn có thể mở lại để tiếp tục.': 'Live 会话已超时，重新打开即可继续。',
@@ -853,4 +858,26 @@ export const zh: Record<keyof typeof en, string> = {
   'Đơn chờ, hàng sắp hết và đánh giá': '待确认订单、库存不足和评价',
   'Ảnh và giọng nói được gửi cho AI xử lý. Tránh gửi thông tin riêng tư.': '照片和语音会发送给 AI 处理，请勿发送隐私信息。',
   'Xem trước, chọn đơn rồi xác nhận': '预览并选择后再确认',
+
+  // Notifications
+  'Việc cần xử lý, {count} thông báo mới': '待处理事项，{count} 条新通知',
+  '{count} đơn mới chờ xác nhận': '{count} 个新订单待确认',
+  '{count} sản phẩm vừa hết hàng': '{count} 件商品刚售罄',
+  '{count} đánh giá 1–2 sao mới': '{count} 条新的 1–2 星评价',
+  'Thông báo': '通知',
+  'Mới': '新',
+  'Chưa có thông báo. SellerPilot sẽ báo khi có đơn mới, hàng sắp hết hoặc đánh giá 1–2 sao.':
+    '暂无通知。有新订单、库存不足或 1–2 星评价时，SellerPilot 会提醒你。',
+  'Thông báo ngoài app': '应用外通知',
+  'Báo đơn mới, hàng sắp hết và đánh giá thấp khi bạn đang ở tab khác. Cần giữ SellerPilot mở.':
+    '当你在其他标签页时，提醒新订单、库存不足和差评。请保持 SellerPilot 打开。',
+  'Báo đơn mới, hàng sắp hết và đánh giá thấp cả khi đã đóng app. Không hiện tên khách hay số tiền.':
+    '即使关闭应用，也会提醒新订单、库存不足和差评。不显示顾客姓名或金额。',
+  'Thông báo đang bị chặn. Bật lại trong cài đặt của thiết bị hoặc trình duyệt.': '通知已被阻止。请在设备或浏览器设置中允许。',
+  'Expo Go không nhận thông báo đẩy, cần bản cài riêng. App vẫn báo ngay khi đang mở.':
+    'Expo Go 无法接收推送，需要单独安装的版本。应用打开时仍会即时提醒。',
+  'Bản cài này chưa gắn dự án Expo nên chưa nhận được thông báo đẩy. App vẫn báo ngay khi đang mở.':
+    '此版本尚未关联 Expo 项目，暂时无法接收推送。应用打开时仍会即时提醒。',
+  'Trình duyệt này không hỗ trợ thông báo. App vẫn báo ngay khi đang mở.': '此浏览器不支持通知。应用打开时仍会即时提醒。',
+  'Chưa đổi được thông báo. Kiểm tra kết nối rồi thử lại.': '无法更改通知设置。请检查网络后重试。',
 };

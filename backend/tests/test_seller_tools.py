@@ -144,3 +144,13 @@ def test_proposal_id_cannot_target_another_product_or_leak_approved_data(client)
         assert client.post(f"/api/v1/proposals/{proposal['id']}/reject").status_code == 404
         with client.app.state.session_factory() as session:
             assert session.get(ActionProposal, proposal['id']).status == state
+
+
+def test_price_of_a_paused_variant_can_change_when_no_variant_is_on_sale(client, shop_db_path):
+    with sqlite3.connect(shop_db_path) as connection:
+        connection.execute('UPDATE product_variant SET is_active=0 WHERE product_id=2')
+    proposal = client.post('/api/v1/proposals/price-change', json={'sku': 'A001', 'new_price_vnd': 120000}).json()['data']
+    assert client.post(f"/api/v1/proposals/{proposal['id']}/confirm").status_code == 200
+    with sqlite3.connect(shop_db_path) as connection:
+        assert connection.execute('SELECT price FROM product_variant WHERE id=1').fetchone()[0] == 120000
+        assert connection.execute('SELECT price FROM product WHERE id=2').fetchone()[0] == 150000

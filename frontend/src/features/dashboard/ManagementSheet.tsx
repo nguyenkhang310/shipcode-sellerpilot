@@ -4,7 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Te
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL, ApiError } from '../../api/client';
 import { getProducts } from '../../api/sellerPilot';
-import { ManagementData, StoreProduct } from '../../api/types';
+import { ManagementData, ShopNotification, StoreProduct } from '../../api/types';
 import { KeyboardFrame } from '../../components/layout/KeyboardFrame';
 import { useBottomInset, useNarrowLayout, useWideLayout } from '../../components/layout/useLayout';
 import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
@@ -16,6 +16,9 @@ import { LanguageSettings } from '../../i18n/LanguageSettings';
 import { useTheme } from '../../theme/ThemeProvider';
 import { LiveVoiceSettings } from '../assistant/live/preferences';
 import { SecuritySettings } from '../auth/SecuritySettings';
+import { openNotification } from '../notifications/content';
+import { NotificationList } from '../notifications/NotificationList';
+import { NotificationSettings } from '../notifications/NotificationSettings';
 import type { ManagementRoute } from './DashboardScreen';
 import { OrdersPanel } from './OrdersPanel';
 import { ProductEditor } from './ProductEditor';
@@ -29,11 +32,12 @@ const STORE_LINKS = [
   ['ticket-outline', 'Mã giảm giá', '/seller/marketing'],
 ] as const;
 
-export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, darkMode, onDarkMode, onRefresh, embedded = false, active = true, connectionError = '', refreshing = false, revision = 0 }: {
+export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, darkMode, onDarkMode, onRefresh, embedded = false, active = true, connectionError = '', refreshing = false, revision = 0, tasks: counters = data?.tasks, notifications }: {
   route: ManagementRoute | null; onClose: () => void; onOpen: (route: ManagementRoute) => void;
   data: ManagementData | null; onAsk: AskQuestion; onStore: (path: string) => void;
   darkMode: boolean; onDarkMode: (dark: boolean) => void; onRefresh: () => void;
   embedded?: boolean; active?: boolean; connectionError?: string; refreshing?: boolean; revision?: number;
+  tasks?: ManagementData['tasks']; notifications?: ShopNotification[];
 }) {
   const { ui, IOS, BRAND } = useTheme();
   const { t, tr, count, money, time } = useI18n();
@@ -93,11 +97,11 @@ export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, 
     </View>;
   };
   const tasks = [
-    ['time-outline', 'Đơn chờ xác nhận', data?.tasks.pending_orders, () => onOpen({ kind: 'orders', status: 'pending' })],
-    ['cube-outline', 'Đơn chờ lấy hàng', data?.tasks.packing_orders, () => onOpen({ kind: 'orders', status: 'paid' })],
-    ['car-outline', 'Đơn đang giao', data?.tasks.shipping_orders, () => onOpen({ kind: 'orders', status: 'shipped' })],
-    ['archive-outline', 'Sản phẩm sắp hết', data?.tasks.low_stock_products, () => onOpen({ kind: 'inventory' })],
-    ['star-outline', 'Đánh giá chưa phản hồi', data?.tasks.unanswered_reviews, () => onStore('/seller/reviews?unanswered=1')],
+    ['time-outline', 'Đơn chờ xác nhận', counters?.pending_orders, () => onOpen({ kind: 'orders', status: 'pending' })],
+    ['cube-outline', 'Đơn chờ lấy hàng', counters?.packing_orders, () => onOpen({ kind: 'orders', status: 'paid' })],
+    ['car-outline', 'Đơn đang giao', counters?.shipping_orders, () => onOpen({ kind: 'orders', status: 'shipped' })],
+    ['archive-outline', 'Sản phẩm sắp hết', counters?.low_stock_products, () => onOpen({ kind: 'inventory' })],
+    ['star-outline', 'Đánh giá chưa phản hồi', counters?.unanswered_reviews, () => onStore('/seller/reviews?unanswered=1')],
   ] as const;
   const connected = Boolean(data) && !connectionError;
 
@@ -108,6 +112,7 @@ export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, 
       <LanguageSettings />
       <View style={[ui.between, s.switchRow, { borderColor: IOS.separator }]}><Text style={ui.productName}>{t('Giao diện tối')}</Text><Switch accessibilityLabel={t('Giao diện tối')} value={darkMode} onValueChange={onDarkMode} trackColor={{ true: BRAND.orange, false: IOS.fill }} /></View>
     </View>
+    <NotificationSettings />
     <LiveVoiceSettings />
   </>;
   const storeSettings = <>
@@ -133,6 +138,7 @@ export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, 
       </> : null}
       {route?.kind === 'tasks' ? <View style={ui.grouped}>{tasks.map(([icon, label, value, action], index) => <View key={label}>{index ? <View style={ui.separator} /> : null}
         <Tap accessibilityRole="button" onPress={action} style={[ui.menuRow, { minHeight: 62 }]}><Ionicons name={icon} size={22} color={value ? BRAND.orangeInk : IOS.secondary} /><Text style={ui.menuText}>{t(label)}</Text><Text style={[ui.orderAmount, !value && { color: IOS.secondary, fontWeight: '400' }]}>{value === undefined ? '—' : count(value)}</Text>{chevron}</Tap></View>)}</View> : null}
+      {route?.kind === 'tasks' && notifications ? <NotificationList items={notifications} onOpen={kind => openNotification(kind, onOpen, onStore)} /> : null}
       {route?.kind === 'settings' ? <View style={wide && s.columns}>
         <View style={wide && s.half}>
           <View style={ui.listCard}>

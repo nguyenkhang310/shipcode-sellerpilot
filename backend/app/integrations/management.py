@@ -129,6 +129,36 @@ def orders(shop: UTEMallRepository, status="all", query="", limit=20, offset=0):
         raise ShopDatabaseError("Cannot read orders") from error
 
 
+def _order_counts(connection, shop):
+    scope, params = _scope(connection, shop, "order")
+    return {row["status"]: row["n"] for row in connection.execute(
+        f'SELECT status, COUNT(*) n FROM "order" WHERE {scope} GROUP BY status', params)}
+
+
+def _tasks(connection, shop, order_counts):
+    scope, params = _scope(connection, shop, "product")
+    low = connection.execute(
+        f"SELECT COUNT(*) FROM product WHERE {scope} AND status='active' AND stock<=5", params).fetchone()[0]
+    reviews = 0
+    if "seller_reply" in _columns(connection, "review"):
+        scope, params = _scope(connection, shop, "product", "p")
+        reviews = connection.execute(
+            f"SELECT COUNT(*) FROM review r JOIN product p ON p.id=r.product_id WHERE {scope} AND r.seller_reply IS NULL",
+            params).fetchone()[0]
+    return {"pending_orders": order_counts.get("pending", 0), "packing_orders": order_counts.get("paid", 0),
+            "shipping_orders": order_counts.get("shipped", 0), "low_stock_products": low, "unanswered_reviews": reviews}
+
+
+def tasks(shop: UTEMallRepository):
+    """The to-do counters alone, for screens that do not show the dashboard."""
+    try:
+        with shop._connect() as connection:
+            connection.execute("BEGIN")
+            return _tasks(connection, shop, _order_counts(connection, shop))
+    except sqlite3.Error as error:
+        raise ShopDatabaseError("Cannot count shop tasks") from error
+
+
 def dashboard(shop: UTEMallRepository, days=7, selected_date=None, *, include_units=False,
               calendar_period=None, include_previous_units=False):
     """One tenant, VN calendar days, no orders dated in the future."""
@@ -199,26 +229,14 @@ def dashboard(shop: UTEMallRepository, days=7, selected_date=None, *, include_un
                     ).fetchone()
                     unit_facts[f'{prefix}units_sold'] = unit_row['units']
                     unit_facts[f'{prefix}orders_with_item_quantity'] = unit_row['covered']
-            counts = {row["status"]: row["n"] for row in connection.execute(
-                f'SELECT status, COUNT(*) n FROM "order" WHERE {scope} GROUP BY status', params,
-            )}
+            counts = _order_counts(connection, shop)
             product_scope, product_params = _scope(connection, shop, "product")
             product_counts = {row["status"]: row["n"] for row in connection.execute(
                 f"SELECT status, COUNT(*) n FROM product WHERE {product_scope} GROUP BY status", product_params,
             )}
-            low_count = connection.execute(
-                f"SELECT COUNT(*) FROM product WHERE {product_scope} AND status='active' AND stock<=5", product_params,
-            ).fetchone()[0]
-            tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             shop_id = shop._resolve_shop_id(connection)
             shop_row = connection.execute("SELECT * FROM shop WHERE id=?", (shop_id,)).fetchone() if shop_id else None
             info = dict(shop_row) if shop_row else {}
-            review_count = 0
-            if "review" in tables and "seller_reply" in _columns(connection, "review"):
-                review_scope, review_params = _scope(connection, shop, "product", "p")
-                review_count = connection.execute(
-                    f"SELECT COUNT(*) FROM review r JOIN product p ON p.id=r.product_id WHERE {review_scope} AND r.seller_reply IS NULL", review_params,
-                ).fetchone()[0]
             top = _product_rows(connection, shop, limit=5)["items"]
             total = sum(values.values())
             return {
@@ -236,9 +254,7 @@ def dashboard(shop: UTEMallRepository, days=7, selected_date=None, *, include_un
                 "series": [{"date": day, "value": value} for day, value in (hourly if days == 1 else values).items()],
                 "order_status_counts": period_status_counts,
                 "all_order_status_counts": counts,
-                "tasks": {"pending_orders": counts.get("pending", 0), "packing_orders": counts.get("paid", 0),
-                          "shipping_orders": counts.get("shipped", 0), "low_stock_products": low_count,
-                          "unanswered_reviews": review_count},
+                "tasks": _tasks(connection, shop, counts),
                 "active_products": product_counts.get("active", 0), "top_products": top,
                 "integration_mode": "local_store", **unit_facts,
             }

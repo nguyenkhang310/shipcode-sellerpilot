@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session, make_response, abort
 from werkzeug.security import generate_password_hash
 from password_security import check_password_hash
-from werkzeug.utils import secure_filename
 from flask_login import login_user, login_required, logout_user, current_user
 from sqlalchemy import case, func, or_, text
 from flask_wtf.csrf import CSRFProtect
@@ -1304,6 +1303,16 @@ def order_lookup():
     return render_template('order-lookup.html', found_order=found_order, status_steps=status_steps)
 
 
+def _same_signature(received, expected):
+    return hmac.compare_digest(str(received).encode(), expected.encode())
+
+
+def _mark_payment_failed(order: Order):
+    # An earlier attempt can report its failure after a later one has succeeded.
+    if order.payment_status != 'paid':
+        order.payment_status = 'failed'
+
+
 def _mark_order_paid(order: Order, payment_ref: Optional[str] = None):
     # A late/replayed payment must never move a shipped/delivered order backwards.
     if order.status == 'pending':
@@ -1458,7 +1467,7 @@ def momo_ipn():
         f"&transId={data.get('transId','')}"
     )
     expected = _hmac_sha256(secret_key, raw_signature)
-    if signature != expected:
+    if not _same_signature(signature, expected):
         return jsonify({"message": "invalid_signature"}), 400
 
     order_id = data.get('orderId', '')
@@ -1490,7 +1499,7 @@ def momo_ipn():
             _mark_order_paid(order, payment_ref=str(data.get('transId') or ''))
             tx.status = 'paid'
         else:
-            order.payment_status = 'failed'
+            _mark_payment_failed(order)
             tx.status = 'failed'
             db.session.commit()
             return jsonify({"message": "amount_mismatch"}), 400
@@ -1574,7 +1583,7 @@ def vnpay_return():
     sorted_items = sorted(args.items())
     hashdata = "&".join([f"{k}={urllib.parse.quote_plus(str(v))}" for k, v in sorted_items])
     expected = _vnpay_hmac_sha512(hash_secret, hashdata)
-    if secure_hash != expected:
+    if not _same_signature(secure_hash, expected):
         flash('Chữ ký VNPAY không hợp lệ.', 'error')
         return redirect(url_for('index'))
 
@@ -1601,7 +1610,7 @@ def vnpay_ipn():
     sorted_items = sorted(args.items())
     hashdata = "&".join([f"{k}={urllib.parse.quote_plus(str(v))}" for k, v in sorted_items])
     expected = _vnpay_hmac_sha512(hash_secret, hashdata)
-    if secure_hash != expected:
+    if not _same_signature(secure_hash, expected):
         return "invalid_signature", 400
 
     txn_ref = args.get('vnp_TxnRef')
@@ -1633,11 +1642,12 @@ def vnpay_ipn():
             _mark_order_paid(order, payment_ref=str(trans_no or ''))
             tx.status = 'paid'
         else:
-            order.payment_status = 'failed'
+            _mark_payment_failed(order)
+            tx.status = 'failed'
             db.session.commit()
             return "amount_mismatch", 400
     else:
-        order.payment_status = 'failed'
+        _mark_payment_failed(order)
 
     db.session.commit()
     return "ok", 200

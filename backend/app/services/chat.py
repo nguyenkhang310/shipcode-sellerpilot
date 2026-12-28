@@ -18,7 +18,7 @@ from app.ai.fallback import (
     price_change,
     reporting_days,
 )
-from app.ai.money import money_mentions, plain
+from app.ai.money import money_mentions
 from app.ai.catalog_query import catalog_lookup
 from app.ai.quick_reads import quick_read, read_text, sales_period, sales_text, simple_pricing_read
 from app.ai.text import conversational_text, reply_format_issue

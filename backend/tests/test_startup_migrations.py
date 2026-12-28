@@ -22,7 +22,7 @@ def test_fresh_database_and_repeated_upgrade(tmp_path):
     assert not migrate(url, check_only=True)['pending']
     migrate(url)
     with sqlite3.connect(database) as connection:
-        assert connection.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '20261021_12'
+        assert connection.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '20261228_13'
         assert connection.execute('SELECT COUNT(*) FROM seller_session').fetchone()[0] == 0
 
 

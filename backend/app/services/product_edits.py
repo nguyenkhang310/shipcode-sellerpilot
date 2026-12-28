@@ -6,6 +6,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from app.integrations.product_edits import editable_product, apply_product_edit, StaleProductEditError
 from app.integrations.product_management import archive_product, product_detail, ProductConflictError
+from app.integrations.ute_mall import ShopItemNotFoundError
 from app.models.product_edit import ProductEditProposal, ProductEditAudit
 from app.schemas.product_edits import ProductChanges
 from app.schemas.product_management import ProductArchive
@@ -70,11 +71,11 @@ def decide_product_edit(session,shop,proposal_id,*,approve):
                 repeated = archive_product(shop, proposal.product_id, payload)['replayed']
             else:
                 repeated = apply_product_edit(shop,proposal)
-        except (StaleProductEditError, ProductConflictError) as error:
+        except (StaleProductEditError, ProductConflictError, ShopItemNotFoundError) as error:
             proposal.status='conflict'
             proposal.decided_at=datetime.utcnow()
             session.commit()
-            raise ProposalConflictError(str(error)) from error
+            raise ProposalConflictError('Sản phẩm này không còn trong shop.' if isinstance(error,ShopItemNotFoundError) else str(error)) from error
         session.execute(insert(ProductEditAudit).values(proposal_id=proposal.id,
             shop_slug=proposal.shop_slug,sku=proposal.sku,before_json=proposal.before_json,
             after_json=proposal.after_json,created_at=datetime.utcnow()).on_conflict_do_nothing(index_elements=['proposal_id']))

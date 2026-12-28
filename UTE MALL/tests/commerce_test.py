@@ -13,7 +13,7 @@ import subprocess
 import json
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -235,6 +235,37 @@ print(json.dumps({'order':row,'stats':{str(days):dashboard(shop,days) for days i
                 self.assertEqual(web['orders'],api['order_count'])
                 self.assertEqual(web['total'],api['order_value_vnd'])
         self.assertEqual(len(self.app_order(oid)['order']['events']),len(order['events']))
+
+    def test_payment_callbacks_check_the_signature_and_never_undo_a_payment(self):
+        from app import _hmac_sha256, _vnpay_hmac_sha512
+        keys={'MOMO_PARTNER_CODE':'QA','MOMO_ACCESS_KEY':'access','MOMO_SECRET_KEY':'secret','VNPAY_HASH_SECRET':'hash'}
+        def status(oid):
+            with app.app_context(): return db.session.get(Order,oid).payment_status
+        def amount(oid):
+            with app.app_context(): return int(round(db.session.get(Order,oid).total_amount))
+        def momo(oid,code,paid,signature=None):
+            data={'amount':paid,'orderId':'UTE'+str(oid),'partnerCode':'QA','resultCode':code,'transId':uuid.uuid4().hex}
+            names=('amount','extraData','message','orderId','orderInfo','orderType','partnerCode','payType','requestId','responseTime','resultCode','transId')
+            data['signature']=signature or _hmac_sha256('secret','accessKey=access&'+'&'.join(f'{name}={data.get(name,"")}' for name in names))
+            return app.test_client().post('/payment/momo/ipn',json=data)
+        def vnpay(oid,code,paid,signature=None):
+            data={'vnp_TxnRef':str(oid),'vnp_ResponseCode':code,'vnp_Amount':str(paid*100),'vnp_TransactionNo':uuid.uuid4().hex}
+            data['vnp_SecureHash']=signature or _vnpay_hmac_sha512('hash',urlencode(sorted(data.items())))
+            return app.test_client().get('/payment/vnpay/ipn',query_string=data)
+        with patch.dict(app.config,keys):
+            for callback,success,failure in ((momo,0,1006),(vnpay,'00','24')):
+                pid,vid,_=self.listing();self.add(pid,vid);oid=self.checkout();total=amount(oid)
+                for forged in ('0'*64,'chữ ký giả'):
+                    self.assertEqual(callback(oid,success,total,forged).status_code,400)
+                self.assertNotEqual(status(oid),'paid')
+                self.assertEqual(callback(oid,success,total-1000).status_code,400)
+                self.assertEqual(status(oid),'failed')
+                self.assertEqual(callback(oid,success,total).status_code,200)
+                self.assertEqual(status(oid),'paid')
+                # Reports of earlier attempts can arrive after the successful one.
+                callback(oid,failure,total)
+                callback(oid,success,total-1000)
+                self.assertEqual(status(oid),'paid')
 
     def test_cancel_is_safe_and_inventory_validation(self):
         pid,vid,_=self.listing(stock=4);self.add(pid,vid);oid=self.checkout()
