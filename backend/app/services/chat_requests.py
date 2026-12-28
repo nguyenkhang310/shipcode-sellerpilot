@@ -22,6 +22,7 @@ from app.models.chat_request import ChatRequestRecord
 from app.schemas.chat import ChatResponse
 from app.services.chat_dispatch import dispatch_chat
 from app.services.chat_language import answer_in_language
+from app.services.ai.guardrails import GuardedProvider
 from app.services.conversation_state import ensure_conversation_open
 from app.ai.text import assistant_text
 
@@ -123,7 +124,7 @@ class ChatRequestManager:
                     with ChatTransaction(bind=bind, expire_on_commit=False, autoflush=False) as session:
                         session.info['defer_advisor_writes'] = True
                         session.info['review_only'] = review_only
-                        provider = self.provider()
+                        provider = GuardedProvider(self.provider())
                         async with AsyncExitStack() as scope:
                             generation_scope = getattr(provider, 'generation_scope', None)
                             if callable(generation_scope):

@@ -27,6 +27,7 @@ from app.services.live_language import (
 )
 from app.services.live_shop import strategy_summary
 from app.services.product_archive_chat import archive_target_reply
+from app.services.ai.guardrails import validate_tool_execution
 from app.services.product_drafts import (
     SELLER_WRITES_COPY, ProductDraftConflictError, ProductDraftNotFoundError, cancel_product_draft,
     draft_stored_images, draft_to_dict, get_active_draft, get_product_draft, has_copy_offer, publish_product_draft,

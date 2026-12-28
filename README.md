@@ -122,6 +122,7 @@ nghiệp vụ này. Chưa chuyển nguồn mặc định hay chạy thao tác gh
 - Gửi ảnh kèm đoạn mô tả tự nhiên trong một lượt: AI nhận tên, giá, tồn và ngành hàng cùng lúc; giữ caption đã viết, phân biệt giá vốn/giá bán, nhận chỉnh sửa nhiều trường và chỉ hỏi phần còn thiếu. Tin nhắn hỗ trợ tối đa 4.000 ký tự.
 - Mã yêu cầu chống xử lý trùng; Dừng hủy tác vụ trên backend; khôi phục kết quả sau mất kết nối.
 - Ngữ cảnh giữ đủ tin nhắn dài trong ngân sách prompt; câu hỏi nối tiếp giữ kỳ thống kê đang bàn. Kế hoạch cho tương lai được tách khỏi số liệu đã ghi nhận.
+- **Việc cần làm** xếp đơn chờ, hàng sắp hết và đánh giá theo thứ tự nên xử lý. **Duyệt nhanh** xem trước, chọn và xác nhận tối đa 10 đơn chờ cũ nhất; mất kết nối thì thử lại mà không xác nhận trùng. Hỏi “Việc cần làm hôm nay” trong chat hoặc Live để nghe cùng danh sách. [Chi tiết](docs/SELLERPILOT_REPORT.md).
 - Website mua–bán dùng chung danh mục, giỏ hàng, đơn hàng, voucher, đánh giá và hộp thư.
 - Logo Shopee vector, favicon local và nhận diện đồng bộ trên các trang mua/bán. Mỗi sản phẩm đang bán có 16–32 đánh giá mô phỏng bổ sung theo ngành hàng, phân trang/lọc sao và phản hồi shop. Không tạo đơn hàng hay thay đổi doanh thu/tồn kho khi tạo các bình luận này.
 

@@ -28,8 +28,9 @@ import { Message, assistantContent, assistantMessage, chatTimeline, latestProduc
 import { HistoryRow } from './HistoryRow';
 import { MessageEntrance } from './MessageEntrance';
 import { ChatHistoryDrawer } from './ChatHistoryDrawer';
+import { BatchOrders } from '../dashboard/BatchOrders';
 import { OrderEditor } from '../dashboard/OrderEditor';
-import { OrderChatAction } from './OrderChatAction';
+import { DailyPlanAction, OrderChatAction } from './OrderChatAction';
 import { useAuth } from '../auth/AuthProvider';
 import { LiveConversation, type LiveCaption, type LiveConversationHandle, type LiveShopResult } from './live/LiveConversation';
 import { LiveLight } from './live/LiveLight';
@@ -90,6 +91,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
   const liveProgress = useRef(new Animated.Value(0)).current;
   const composerOpacity = useMemo(() => liveProgress.interpolate({ inputRange: [0, .65, 1], outputRange: [1, 0, 0] }), [liveProgress]);
   const [orderId, setOrderId] = useState<number | null>(null);
+  const [reviewingOrders, setReviewingOrders] = useState(false);
   const [history, setHistory] = useState<ConversationSummary[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
@@ -698,6 +700,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
             ? <ProductEditCard proposal={editProposal} busy={actionsDisabled} error={editErrors[editProposal.id]} onDecide={choice => void decideEdit(editProposal, choice)} /> : null}
           {!browserMode && (orderIds.length ? orderIds.map(id => <OrderChatAction key={id} action={{ id }} onOpen={showOrderFromChat} />)
             : <OrderChatAction action={message.response?.facts?.order_action} onOpen={showOrderFromChat} />)}
+          {browserMode ? null : <DailyPlanAction facts={message.response?.facts} onOpen={() => setReviewingOrders(true)} />}
           {priceProposal ? <PriceProposalCard proposal={priceProposal} busy={actionsDisabled} saving={decision === priceProposal.id}
             error={decisionErrors[priceProposal.id]} onDecide={choice => void decide(priceProposal, choice)} /> : null}
           {productCardMessageIds.has(message.id) && message.response?.product_draft ? <ProductDraftCard draft={message.response.product_draft} busy={actionsDisabled} saving={productDecision === message.response.product_draft.id} error={productErrors[message.response.product_draft.id]} browser={isShopeeExtension()} onDecide={choice => void decideDraft(message.response!.product_draft!, choice)} /> : null}
@@ -801,6 +804,6 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       </View>)}
     </ScrollView></ChatHistoryDrawer>
     <OrderEditor id={orderId} initialView="tracking" onClose={() => setOrderId(null)} onUpdated={updated => { onShopChanged?.(); onToast?.(t('Đã cập nhật đơn #{id}', { id: updated.id })); }} />
-
+    {reviewingOrders ? <BatchOrders reduceMotion={reduceMotion} onClose={() => setReviewingOrders(false)} onChanged={() => onShopChanged?.()} /> : null}
   </View>;
 });

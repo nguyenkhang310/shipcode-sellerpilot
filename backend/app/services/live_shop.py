@@ -14,6 +14,7 @@ from app.services.conversations import (
     refers_to_published_product,
 )
 from app.services.order_assistant import order_answer
+from app.services.daily_plan import morning_answer
 from app.services.seller_voice import summary_reply
 
 
@@ -182,6 +183,8 @@ def inspect_shop(session, shop, question, spoken='', *, conversation_id=None, sa
     # threshold. The Live model's tool description can paraphrase those slots.
     runs, since = conversation_memory(session, shop, conversation_id)
     request = spoken or question
+    if not sales_only and (plan := morning_answer(shop, request, language)):
+        return {'answer': plan['answer'], 'facts': plan['facts']}
     direct = quick_read(request, today=today) or contextual_read(request, runs, today=today)
     if sales_only and direct is None:
         period = sales_period_followup(foreign_sales_text(read_text(request)), today=today)

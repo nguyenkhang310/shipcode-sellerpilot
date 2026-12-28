@@ -29,7 +29,8 @@ def health():
 
 @router.post('/requests', status_code=202)
 async def start(payload: BrowserAssistRequest, request: Request):
-    request.app.state.browser_requests.start(payload, request.app.state.ai_provider)
+    from app.services.ai.guardrails import GuardedProvider
+    request.app.state.browser_requests.start(payload, GuardedProvider(request.app.state.ai_provider))
     return {'data': {'request_id': str(payload.request_id), 'status': 'accepted'}}
 
 

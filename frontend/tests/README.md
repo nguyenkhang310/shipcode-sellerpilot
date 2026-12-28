@@ -49,6 +49,7 @@ Với Playwright/Chrome đã cài, terminal khác từ root:
 ```sh
 node frontend/tests/app-audit.cjs
 node frontend/tests/dashboard-periods.cjs
+node frontend/tests/daily-plan.cjs
 node frontend/tests/dock-themes.cjs
 node frontend/tests/management-editing.cjs
 node frontend/tests/order-tracking.cjs
@@ -67,6 +68,7 @@ Nếu Playwright không nằm trong dependency cục bộ, đặt `PLAYWRIGHT_MO
 
 - `app-audit`: năm tab ở 320/375/430 px, ảnh sản phẩm, tìm kiếm, đơn, input co giãn, keyboard viewport, biểu đồ rỗng, lỗi đồng bộ và giao diện tối.
 - `dashboard-periods`: đổi Hôm nay/7/30 ngày khi API chậm, bấm liên tục, phản hồi về trễ, cache 60 giây, khung không co giật, đồng bộ lỗi và phản hồi sai kỳ.
+- `daily-plan`: thứ tự việc cần làm, xem trước và chọn đơn, không ghi trước khi xác nhận, thử lại đúng mã yêu cầu khi mất phản hồi, đơn vừa bị sửa, bấm hai lần liên tiếp, máy chủ cũ chưa có kế hoạch, ba ngôn ngữ ở 320–1280px. API bị chặn hoàn toàn bằng fixture.
 - `dock-themes`: 16 lần đổi sáng/tối ở 320/390/430/520px; kiểm tra material, viền, backdrop, vùng chạm 44px, logo nhô lên, thanh chọn khi bấm nhanh, bản nháp chat và bàn phím. Kiểm tra thêm thẻ sản phẩm/đơn dài và nút cuối tab Shop với màn hình cao 640px ở cả hai theme. API bị chặn hoàn toàn bằng fixture, không cần 8123.
 - `management-editing`: chọn ngày, chuyển nhanh trước/sau, phản hồi muộn, lỗi ngày và phục hồi; lịch ở 320/390/520px; form sửa tên/mô tả/giá/tồn, nhập tiền có phân cách, tồn 0, review, retry cùng UUID sau khi server đã lưu, bỏ thay đổi và 409. Xác minh `/qa/identity` trước khi chạy và chỉ ghi shop tạm tại 8123. Chạy **sau app-audit**; chạy lại cần khởi động lại đúng server QA để có dữ liệu gốc.
 - `order-tracking`: thao tác đơn QA #10 ngay trong app, review trước khi ghi, chọn hãng, vận đơn, sao chép mã, timeline, cập nhật trạng thái từ phiên khác, giữ bản đang nhập và xử lý 409; không mở tab web. Có ảnh 320/390/520px, dark và reduced motion. Cần API QA sạch; có thể chạy sau `order-editor` (bài đó dùng đơn #5), nhưng không chạy hai bài đồng thời.

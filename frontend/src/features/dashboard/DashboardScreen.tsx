@@ -83,7 +83,7 @@ export function DashboardScreen({ data, loading, refreshing, error, days, select
       </View>
       <View style={wide && { flex: 1, minWidth: 0 }}>
         <SectionHead title={t('Việc cần làm')} action={t('Xem tất cả')} onPress={() => onOpen({ kind: 'tasks' })} style={wide && { marginTop: 0 }} />
-        <ActionQueue data={data} stale={Boolean(error)} onOpen={onOpen} />
+        <ActionQueue data={data} stale={Boolean(error)} reduceMotion={reduceMotion} onOpen={onOpen} onStore={onStore} onRefresh={onRefresh} />
         <SectionHead title={t('Trạng thái đơn')} />
         <OrderDistribution data={data} days={days} selectedDate={selectedDate} pending={!ready} />
       </View>

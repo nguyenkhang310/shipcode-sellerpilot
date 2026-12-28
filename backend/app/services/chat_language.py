@@ -16,7 +16,9 @@ from app.ai.chinese import compact
 from app.ai.contracts import AIProviderError
 from app.ai.quick_reads import foreign_sales_text, read_text
 from app.models.agent_run import AgentRun
+from app.services.ai.guardrails import detect_prompt_injection, refusal
 from app.services.conversations import recent_runs
+from app.services.daily_plan import is_daily_request, plan_answer
 from app.services.live_language import spoken_language
 from app.services.live_shop import chinese_sales_answer, english_sales_answer
 from app.services.stock_language import stock_answer
@@ -125,6 +127,8 @@ async def shop_message(payload, language, provider, *, previous=None):
     text = read_text(message)
     if payload.display_text or foreign_sales_text(text) != text:
         return message  # Already Vietnamese, or read by the shared sales grammar.
+    if detect_prompt_injection(message) or is_daily_request(message):
+        return message  # Both are recognised in the seller's own language.
     if not re.search(r'[^\W\d_]{2}', _CODE.sub('', message)):
         return message  # Only a SKU, a price or a quantity.
     return known_question(message, language) or await translate(provider, message, 'vi', previous=previous) or message
@@ -137,6 +141,10 @@ async def shown_reply(data, language, provider, *, today):
                 answer = (english_sales_answer if language == 'en' else chinese_sales_answer)(data.facts, today=today)
                 # Live reads the same sentence aloud and says the currency in words.
                 return re.sub(r'(?<=\d) ?(?:dong|越南盾)', '₫', answer)
+            if data.tool == 'prepare_daily_plan':
+                return plan_answer(data.facts, language)
+            if data.tool == 'refuse_instruction':
+                return refusal(language)
             if answer := stock_answer(data.tool, data.facts, language):
                 return answer
         except (KeyError, TypeError, ValueError):

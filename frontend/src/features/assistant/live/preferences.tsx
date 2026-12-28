@@ -67,5 +67,6 @@ export function LiveVoiceSettings() {
       <Segmented label={t('Giọng nói')} value={value.voice} disabled={!ready}
         options={[['female', t('Nữ')], ['male', t('Nam')]]} onChange={voice => update({ voice })} />
     </View>
+    <Text style={ui.caption}>{t('Ảnh và giọng nói được gửi cho AI xử lý. Tránh gửi thông tin riêng tư.')}</Text>
   </View>;
 }

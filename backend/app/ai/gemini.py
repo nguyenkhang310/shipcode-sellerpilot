@@ -15,9 +15,10 @@ from datetime import date
 from time import monotonic, perf_counter
 
 import httpx
+from app.core.security_headers import is_safe_external_url
 from pydantic import SecretStr, ValidationError
 
-from app.ai.advisor_contracts import AdviceExtraction, AdvicePreparation
+from app.ai.advisor_contracts import AdviceExtraction, AdvicePreparation, DailyTools
 from app.ai.client import (
     ADVISOR_SYSTEM_PROMPT, CLASSIFIER_SYSTEM_PROMPT, LISTING_SYSTEM_PROMPT, TRANSLATE_SYSTEM_PROMPT, response_prompt,
     translation_payload,
@@ -91,6 +92,8 @@ def groq_strict_schema(schema):
 
 
 async def post_json(http, url, headers, body, timeout):
+    if not is_safe_external_url(url, ai_endpoint=True):
+        raise AIProviderError('provider_rejected', stage='provider_origin')
     if len(json.dumps(body, ensure_ascii=False).encode()) > MAX_REQUEST_BYTES:
         raise AIProviderError('invalid_response', stage='request_size')
     try:
@@ -314,6 +317,13 @@ class GeminiClient:
             'current_message':message,'history':bounded_history(history,turns=8),
             'current_product':product,'fields_to_rewrite':fields,'money_interpretations':money_hints(message)},ProductEditCopy,
             context={'rewrite_fields':fields})
+
+    async def select_daily_tools(self, message, *, counts):
+        return await self._structured(
+            'Choose read-only tools in priority order for a seller briefing. orders previews pending orders, '
+            'inventory checks stockouts, reviews checks unanswered feedback. Include all three unless the '
+            'seller explicitly narrows the goal. Respect requested priorities. Never authorize a write.',
+            {'goal': message, 'counts': counts}, DailyTools)
 
     async def prepare_advice(self, message, *, history, context, facts):
         system = (response_prompt(facts) + '\n\nQUY TẮC TRÍCH BỐI CẢNH:\n' + ADVISOR_SYSTEM_PROMPT

@@ -912,4 +912,39 @@ export const en = {
     'The shop is paused, so products can’t be listed right now.',
   'Dữ liệu sản phẩm vừa thay đổi. Bạn kiểm tra lại bản nháp trước khi đăng nhé.':
     'The product data has just changed. Check the draft again before listing it.',
+
+  // Daily plan and batch confirmation
+  'Đơn cũ nhất từ {time}': 'Oldest from {time}',
+  'Đóng gói và bàn giao vận chuyển': 'Pack and hand over to the carrier',
+  '{sku} còn {stock}': '{sku}: {stock} left',
+  '{sku} đã hết': '{sku} sold out',
+  '{count} đánh giá chưa trả lời': '{count} review{s} to answer',
+  '{count} đánh giá 1–2 sao nên trả lời trước': 'Answer {count} 1–2 star review{s} first',
+  'Đơn hàng, tồn kho và đánh giá đều ổn': 'Orders, stock and reviews are all in order',
+  'Đồng bộ lại để xem việc mới nhất': 'Refresh to see the latest tasks',
+  'Duyệt nhanh {count} đơn': 'Review {count} order{s}',
+  'Duyệt nhanh đơn chờ': 'Confirm pending orders',
+  'Tối đa 10 đơn cũ nhất. Đơn được chọn chuyển sang Chờ lấy hàng, tình trạng thanh toán giữ nguyên.':
+    'Up to 10 of the oldest orders. Selected orders move to Awaiting pickup; payment status stays the same.',
+  'Mất kết nối giữa chừng. Bấm thử lại, đơn đã xác nhận sẽ không bị làm lại.':
+    'The connection dropped partway. Try again; confirmed orders won’t be repeated.',
+  'Đã xác nhận {done}/{total} đơn': '{done} of {total} orders confirmed',
+  'Đã chọn {count} đơn': '{count} order{s} selected',
+  'Đang xác nhận…': 'Confirming…',
+  'Thử lại {count} đơn': 'Retry {count} order{s}',
+  'Xác nhận {count} đơn': 'Confirm {count} order{s}',
+  'Xong': 'Done',
+  'Đóng duyệt đơn': 'Close order review',
+  'Không còn đơn chờ xác nhận': 'No pending orders left',
+  'Bỏ chọn tất cả': 'Clear all',
+  'Chọn tất cả': 'Select all',
+  'Đã xác nhận': 'Confirmed',
+  'Đơn vừa thay đổi. Mở mục Đơn hàng để xem lại.': 'This order just changed. Check it under Orders.',
+  'Chưa xác nhận được': 'Not confirmed yet',
+  '{count} món': '{count} item{s}',
+  'Việc cần làm hôm nay': 'What to do today',
+  'Đơn chờ, hàng sắp hết và đánh giá': 'Pending orders, low stock and reviews',
+  'Ảnh và giọng nói được gửi cho AI xử lý. Tránh gửi thông tin riêng tư.':
+    'Photos and voice are sent to AI for processing. Avoid sharing private details.',
+  'Xem trước, chọn đơn rồi xác nhận': 'Preview, select, then confirm',
 };

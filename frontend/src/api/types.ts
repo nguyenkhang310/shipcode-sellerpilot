@@ -111,6 +111,11 @@ export type OrderChanges = Partial<Pick<OrderDetail, 'shipping_name' | 'shipping
 };
 export type StorePage<T> = { items: T[]; total: number; limit: number; offset: number; status_counts?: Record<string, number> };
 export type ManagementData = {
+  /** The queues in the order they should be handled, and the oldest pending orders that can be confirmed together. */
+  daily_plan?: {
+    steps: { kind: 'inventory' | 'orders' | 'reviews'; count: number; critical?: number; sample?: { sku: string; stock: number }[] }[];
+    orders: PlannedOrder[];
+  };
   shop: { name: string; slug: string; rating: number; followers: number; location: string; vacation_mode: boolean };
   days: number; from_date: string; to_date: string; updated_at: string; timezone: string;
   selected_date?: string | null;
@@ -123,3 +128,4 @@ export type ManagementData = {
 };
 export type ConversationSummary = { id: string; title: string; updated_at: string; turns: number; is_pinned?: boolean };
 export type ConversationDetail = { id: string; turns: { message: string; response: ChatData; created_at: string }[] };
+export type PlannedOrder = Pick<OrderDetail, 'id' | 'version' | 'total_vnd' | 'created_at'> & { units: number; title?: string; lines?: number };

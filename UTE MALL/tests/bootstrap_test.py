@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dotenv import dotenv_values
 from bootstrap_demo import ensure_local_configuration
+from demo_catalog import localize_demo
 
 
 class BootstrapConfigurationTests(unittest.TestCase):
@@ -67,6 +68,31 @@ class BootstrapConfigurationTests(unittest.TestCase):
             ensure_local_configuration(root)
             self.assertNotIn('LIMITER_STORAGE_URI', dotenv_values(root / '.env'))
             self.assertNotIn('LIMITER_STORAGE_URI', os.environ)
+
+
+class SampleNameTests(unittest.TestCase):
+    def name(self, title, subcategory='Notebook Computer', vendor='AmazonBasics', shop_id=1, copies=1):
+        product = {'shop_id': shop_id, 'source': 'abo', 'name': title, 'subcategory': subcategory, 'vendor': vendor, 'description': ''}
+        catalog = {'shop': [{'id': 1, 'slug': 'utech-official'}, {'id': 2, 'slug': 'other'}],
+                   'product': [{**product, 'id': number, 'sku': f'UT-CODE{number}'} for number in range(copies)]}
+        localize_demo(catalog)
+        return [item['name'] for item in catalog['product']]
+
+    def test_item_is_read_from_the_title_not_the_wrong_catalog_type(self):
+        for title, expected in (
+            ('Chuột máy tính Logitech M185 – mouse – Wireless', 'Chuột máy tính Logitech không dây'),
+            ('AmazonBasics Portable Easy-Up Soccer Goal - 12 x 6 Feet, Yellow (Renewed)', 'Khung thành bóng đá Amazon Basics màu vàng'),
+            ('Laptop AmazonBasics aluminium fällbart laptopstativ för bärbara datorer upp till 15 tum', 'Giá đỡ laptop Amazon Basics 15 inch'),
+            ('Giá đỡ thiết bị AmazonBasics TV Stand for 32" to 60" TVs with Rotating Function', 'Chân đế tivi Amazon Basics 32-60 inch'),
+            ('Tai nghe AmazonBasics Wireless Bluetooth Headphones - Champagne', 'Tai nghe Amazon Basics không dây'),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(self.name(title), [expected])
+
+    def test_equal_names_keep_their_own_code_and_other_shops_are_untouched(self):
+        self.assertEqual(self.name('AmazonBasics Bluetooth Keyboard', copies=2),
+                         ['Bàn phím Amazon Basics không dây (CODE0)', 'Bàn phím Amazon Basics không dây (CODE1)'])
+        self.assertEqual(self.name('AmazonBasics Bluetooth Keyboard', shop_id=2), ['AmazonBasics Bluetooth Keyboard'])
 
 
 if __name__ == '__main__':

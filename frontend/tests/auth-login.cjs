@@ -77,7 +77,8 @@ let browser,page;
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
  await page.getByRole('tab',{name:'Shop',exact:true}).waitFor();
  await page.request.post('http://127.0.0.1:8124/qa/expire');
- await page.getByRole('tab',{name:'Đơn hàng',exact:true}).click();
+ // A background refresh may meet the expired session first and already show the login screen.
+ await page.getByRole('tab',{name:'Đơn hàng',exact:true}).click({timeout:3000}).catch(()=>{});
  await page.getByTestId('login-screen').waitFor();
  assert.deepEqual(errors,[]);
  const report={checks:['Unauthenticated and wrong-password states do not request shop data','Login layout fits 320/390/430/1024px in both themes; help and password visibility work','Empty fields do not POST; editing clears an obsolete server error; a short viewport keeps the submit button reachable and credentials intact','Private draft photos load with Bearer and are denied without it','Login succeeds once, logout revokes server token, no token in browser storage','Expired session returns to login before protected data is rendered'],errors};

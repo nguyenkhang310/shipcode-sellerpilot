@@ -41,6 +41,8 @@ from app.services.seller_tools import (
 )
 from app.services.seller_voice import ORDER_STATUS_TEXT, read_reply
 from app.services.order_assistant import order_answer
+from app.services.ai.guardrails import refused_instruction
+from app.services.daily_plan import plan_for_chat
 from app.services.chat_reports import build_chat_report
 from app.services.business_advisor import (attach_business_brief, planning_fallback, complete_business_reply,
                                           business_reply_issue, business_correction, planning_request)
@@ -135,7 +137,8 @@ async def handle_chat(
     if known_read or current_command.intent == 'shop_summary' or is_exact_fact_question(message, current_command):
         resolved = message
     history = history_messages(runs)
-    order_read = None if known_read else order_answer(shop, message, runs)
+    order_read = (refused_instruction(message) or await plan_for_chat(shop, message, ai_provider)
+                  or (None if known_read else order_answer(shop, message, runs)))
     plan = planning_request(message, history) if not order_read else None
     manual_funnel = marketplace_for_plan(plan, message, history)
     contextual_plan = plan and not manual_funnel and has_product_reference(message)

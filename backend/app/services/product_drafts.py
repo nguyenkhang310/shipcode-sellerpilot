@@ -449,6 +449,9 @@ async def advance_product_draft(
                 # a paragraph/instruction off as a product title when AI is offline.
                 if was_ready:
                     clarification = 'Mình chưa sửa được bản nháp ở lượt này. Nội dung bạn đã có vẫn còn. Bạn thử lại nhé.'
+                elif not draft_stored_images(draft):
+                    clarification = ('Mình chưa soạn được nội dung tự động. Thông tin bạn nhập vẫn được giữ. '
+                                     + _missing_question(missing_fields(draft), categories, draft=draft))
                 elif error.reason == 'invalid_response':
                     clarification = ('Mình chưa soạn được nội dung đủ tin cậy. Ảnh và thông tin bạn gửi vẫn còn trong bản nháp. '
                                      'Bạn nhắn **soạn lại bản nháp** để mình thử lại nhé.')
@@ -788,6 +791,7 @@ def _command_product_name(message: str) -> str | None:
     if not match:
         return None
     value = re.split(rf"[,;\n]\s*(?=(?:{FIELD_LABELS})\b)", match.group(1), maxsplit=1, flags=re.I)[0]
+    value = re.split(r"\s+(?=(?:giá|gia|tồn kho|ton kho)\s*(?:bán\s*)?[:=]?\s*\d)", value, maxsplit=1, flags=re.I)[0]
     value = re.sub(r"\s+(?:lên|vào)\s+(?:sàn|shop)\s*$", "", value, flags=re.I)
     value = re.sub(r"\s+(?:giúp mình|cho mình|đi|nhé)\s*$", "", value, flags=re.I)
     if _plain(value).startswith(("nay", "moi", "tu anh", "trong anh")):

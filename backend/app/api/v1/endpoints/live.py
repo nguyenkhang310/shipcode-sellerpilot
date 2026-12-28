@@ -35,6 +35,7 @@ from app.services.live_language import (
 )
 from app.services.live_shop import inspect_shop, is_sales_question, strategy_summary
 from app.services.product_archive_chat import is_product_archive_request
+from app.services.ai.guardrails import detect_prompt_injection, refusal, safe_context, safe_spoken_result, sanitize_ai_prompt
 from app.services.product_drafts import ProductDraftNotFoundError
 
 router = APIRouter(tags=['live voice'])
@@ -329,6 +330,8 @@ async def shop_result(socket, question, result, history):
 
 async def shop_tool(socket, token, name, args, history, actions, traffic, *, sales_only=False):
     try:
+        if detect_prompt_injection(history.user) or detect_prompt_injection(json.dumps(args, ensure_ascii=False)):
+            return {'accepted': False, 'message': refusal(history.language)}
         if history.unclear:
             return {'accepted': False, 'message': repeat_question(history.language)}
         if incomplete_shop_phrase(history.user):
@@ -488,7 +491,7 @@ async def forward_microphone(socket, upstream, traffic, actions, *, manual_turns
                 await upstream.send(json.dumps({'realtimeInput': {'text': say(actions.history.language,
                     'Thông báo của ứng dụng: người bán vừa chọn ảnh. Hãy nói lại bằng giọng nói. ',
                     'App notice: the seller just added photos. Tell them this in English. ',
-                    '应用通知：对方刚添加了照片。请用中文告诉对方。') + summary}}))
+                    '应用通知：对方刚添加了照片。请用中文告诉对方。') + sanitize_ai_prompt(summary)}}))
             except (ValidationError, ValueError, ProductDraftNotFoundError):
                 await socket.send_json({'type': 'image_rejected', 'message': 'Mình chưa mở được bản nháp chứa ảnh vừa thêm.'})
             continue
@@ -587,6 +590,7 @@ async def check_transcription(socket, history, traffic):
 
 
 async def request_spoken_answer(upstream, answer, language, *, greeting=False):
+    answer = sanitize_ai_prompt(answer)
     if language == 'en':
         direction = ('Say exactly this short greeting with a bright, upbeat conversational tone. Start promptly, keep a brisk natural pace, and avoid drawn-out syllables or long pauses.' if greeting else
                      'Tell the seller this result in English, in your own conversational voice. Keep the figures and dates.')
@@ -835,7 +839,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             await check_transcription(socket, history, traffic)
             result = await shop_tool(socket, token, name, call.get('args', {}), history, actions, traffic)
             tool_seconds += monotonic() - started
-            replies.append({'id': call_id, 'name': name, 'response': result})
+            replies.append({'id': call_id, 'name': name, 'response': safe_spoken_result(result)})
         if replies:
             await upstream.send(json.dumps({'toolResponse': {'functionResponses': replies}}, default=str))
             if traffic.get('manual_turns') and traffic.get('output_allowed'):
@@ -1040,7 +1044,7 @@ async def open_live_transport(socket, attempt, transport, setup, history_message
         if history_messages:
             await upstream.send(json.dumps({'clientContent': {'turnComplete': False, 'turns': [
                 {'role': 'model' if row['role'] == 'assistant' else 'user',
-                 'parts': [{'text': row['content']}]} for row in history_messages
+                 'parts': [{'text': safe_context(row['content'])}]} for row in history_messages
             ]}}, ensure_ascii=False))
         return upstream
 
@@ -1069,7 +1073,7 @@ async def connect_live(socket, keys, voice, history, *, manual_turns):
 
     def setup_message(hints):
         return json.dumps(live_setup(history.model, voice, history.language, manual_turns=manual_turns,
-                                     initial_history=bool(messages), focus=focus, hints=hints), ensure_ascii=False)
+                                     initial_history=bool(messages), focus=safe_context(focus), hints=hints), ensure_ascii=False)
 
     language_hints = True
     while credential := keys.available(excluded=tried, reserve=True):
