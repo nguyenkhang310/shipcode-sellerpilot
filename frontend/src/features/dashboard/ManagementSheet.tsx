@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Toggle } from '../../components/ui/Toggle';
 import { API_URL, ApiError } from '../../api/client';
 import { getProducts } from '../../api/sellerPilot';
 import { ManagementData, ShopNotification, StoreProduct } from '../../api/types';
@@ -110,7 +111,7 @@ export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, 
     <SectionHead title={t('Giao diện và ngôn ngữ')} style={wide && { marginTop: 0 }} />
     <View style={ui.listCard}>
       <LanguageSettings />
-      <View style={[ui.between, s.switchRow, { borderColor: IOS.separator }]}><Text style={ui.productName}>{t('Giao diện tối')}</Text><Switch accessibilityLabel={t('Giao diện tối')} value={darkMode} onValueChange={onDarkMode} trackColor={{ true: BRAND.orange, false: IOS.fill }} /></View>
+      <View style={[ui.between, s.switchRow, { borderColor: IOS.separator }]}><Text style={ui.productName}>{t('Giao diện tối')}</Text><Toggle accessibilityLabel={t('Giao diện tối')} value={darkMode} onValueChange={onDarkMode} /></View>
     </View>
     <NotificationSettings />
     <LiveVoiceSettings />

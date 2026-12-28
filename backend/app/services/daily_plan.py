@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pydantic import ValidationError
 
 from app.ai.advisor_contracts import DailyTools
-from app.ai.chinese import HAN, compact
+from app.ai.chinese import CHINESE, HAN, compact, written
 from app.ai.contracts import AIProviderError
 from app.ai.quick_reads import read_text
 from app.integrations import management
@@ -24,7 +24,7 @@ _REQUEST = re.compile(
     r"|morning (?:brief(?:ing)?|plan|tasks)|daily plan|today\W?s (?:plan|tasks|to ?do(?: list)?)"
     r"|what (?:do|should) (?:i|we) (?:need to |have to )?do (?:today|this morning)"
     r"|(?:confirm|approve) all (?:the )?(?:pending |new |waiting )?orders)\b")
-_CHINESE = re.compile(r'(?:今天|今日|早上|上午)的?(?:计划|任务|待办(?:事项)?|工作安排)|(?:今天|今日|早上)(?:我|我们|店铺|店里)?(?:要|该|应该|需要)做(?:什么|哪些(?:事情?)?)'
+_CHINESE = re.compile(r'(?:今天|今日|早上|上午)的?(?:计划|任务|待办(?:事项)?|工作安排)|(?:今天|今日|早上)(?:我|我们|店铺|店里)?(?:(?:要|该|应该|需要)做(?:什么|哪些(?:事情?)?)|有(?:什么|哪些)(?:事情?)?要(?:做|处理))'
                       r'|(?:一键|批量)确认订单|确认(?:所有|全部)(?:待确认)?的?订单')
 # These name other work: a campaign, a video or one product rather than the queue of the day.
 _OTHER_WORK = re.compile(r'\b(?:sku|tiktok|tik tok|video|quang cao|content|marketing|livestream|khuyen mai|campaign|ads)\b|视频|广告|直播|促销')
@@ -158,7 +158,9 @@ _WORDS = {
 
 
 def plan_answer(facts, language='vi'):
-    words, comma = _WORDS[language], '、' if language == 'zh' else ', '
+    chinese = language in CHINESE
+    words, comma = _WORDS['zh' if chinese else language], '、' if chinese else ', '
+    words = {key: written(language, text) for key, text in words.items()}
     if not facts['daily_steps']:
         return words['clear'] if set(facts['daily_tools']) == set(KINDS) else words['clear_part']
     lines = [words['intro']]

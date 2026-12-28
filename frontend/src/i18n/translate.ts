@@ -1,9 +1,11 @@
 import { en } from './en';
+import { hk } from './hk';
 import { zh } from './zh';
 import { localeOf, type AppLanguage } from './languages';
 
-/** Vietnamese is the source text, so a new string fails typecheck until both catalogs have it. */
+/** Vietnamese is the source text, so a new string fails typecheck until every catalog has it. */
 export type Message = keyof typeof en;
+const CATALOGS: Record<Exclude<AppLanguage, 'vi'>, Record<string, string>> = { en, zh, hk };
 export type Values = Record<string, string | number>;
 const SHOP_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
@@ -23,7 +25,7 @@ const FILLED_MESSAGES = ([
 /** Server and thrown messages arrive as Vietnamese text. Unknown ones stay readable as they are. */
 export function translateText(language: AppLanguage, text: string, values?: Values): string {
   if (language === 'vi') return fill(text, values);
-  const catalog: Record<string, string> = language === 'en' ? en : zh;
+  const catalog = CATALOGS[language];
   if (!values && !Object.hasOwn(catalog, text)) {
     for (const { message, shape } of FILLED_MESSAGES) {
       const found = shape.exec(text)?.groups;
@@ -43,6 +45,7 @@ export function createFormatters(language: AppLanguage) {
   const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const count = (value: number) => whole.format(value);
   const units: [number, string][] = language === 'zh' ? [[100_000_000, '亿'], [10_000, '万']]
+    : language === 'hk' ? [[100_000_000, '億'], [10_000, '萬']]
     : language === 'en' ? [[1_000_000_000, 'B'], [1_000_000, 'M'], [1_000, 'K']]
     : [[1_000_000_000, ' tỷ'], [1_000_000, ' tr'], [1_000, ' k']];
   const parse = (value: string) => {

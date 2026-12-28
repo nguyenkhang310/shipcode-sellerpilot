@@ -3,12 +3,12 @@ import { File, Paths } from 'expo-file-system';
 import { createMessageId } from '../../../api/chatRequests';
 import {
   MAX_PLAYBACK_SECONDS, NATIVE_REPLY_RATE, NATIVE_VI_REPLY_RATE, REPLY_SAMPLE_RATE,
-  ReplyVolume, envelopeAt, voiceEnvelope, type AudioCallbacks, type LiveAudio,
+  ReplyTimeline, envelopeAt, loudReply, voiceEnvelope, type AudioCallbacks, type LiveAudio,
 } from './audioTypes';
-import { noteNativeAudioRelease, runNativeAudioWork, waitForNativeAudioRelease } from './nativeAudioSession';
+import { noteNativeAudioRelease, openLoudspeaker, runNativeAudioWork, waitForNativeAudioRelease } from './nativeAudioSession';
 
 const BYTES_PER_SECOND = REPLY_SAMPLE_RATE * 2;
-type Clip = { file: File; ready: Promise<void>; bytes: number; envelope: Float32Array };
+type Clip = { file: File; ready: Promise<void>; bytes: number; envelope: Float32Array; reply: ReplyTimeline; start: number };
 type Playback = {
   clip: Clip;
   player?: ReturnType<typeof createAudioPlayer>;
@@ -19,8 +19,9 @@ type Playback = {
 };
 
 const PLAYBACK_STALL_MS = 2600;
-function wav(pcm: Uint8Array, volume = new ReplyVolume(pcm)) {
-  const size = pcm.length;
+function wav(pcm: Uint8Array, reply: ReplyTimeline) {
+  const voice = loudReply(pcm, reply.loudness);
+  const size = voice.length * 2;
   const result = new Uint8Array(44 + size);
   const header = new DataView(result.buffer);
   header.setUint32(0, 0x52494646); // RIFF
@@ -36,11 +37,10 @@ function wav(pcm: Uint8Array, volume = new ReplyVolume(pcm)) {
   header.setUint16(34, 16, true);
   header.setUint32(36, 0x64617461); // data
   header.setUint32(40, size, true);
-  const samples = new DataView(pcm.buffer, pcm.byteOffset, size);
-  const fade = Math.min(Math.round(REPLY_SAMPLE_RATE * .003), Math.floor(size / 4));
-  for (let offset = 0; offset < size; offset += 2) {
-    const edge = fade ? Math.min(1, offset / (fade * 2), (size - 2 - offset) / (fade * 2)) : 1;
-    header.setInt16(44 + offset, Math.round(volume.sample(samples.getInt16(offset, true) / 32768) * edge * 32767), true);
+  const fade = Math.min(Math.round(REPLY_SAMPLE_RATE * .003), voice.length >> 1);
+  for (let i = 0; i < voice.length; i++) {
+    const edge = fade ? Math.min(1, i / fade, (voice.length - 1 - i) / fade) : 1;
+    header.setInt16(44 + i * 2, Math.round(voice[i]! * edge * 32767), true);
   }
   return result;
 }
@@ -56,6 +56,9 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
   let queuedBytes = 0, bufferedBytes = 0;
   let replyOverflow = false;
   let receivingReply = false;
+  let reply = new ReplyTimeline();
+  /** Bytes of the reply already handed to the player. */
+  let sent = 0;
   let buffer = new Uint8Array(BYTES_PER_SECOND * 4);
   const queue: Clip[] = [];
   const mic = stream.addListener('audioStreamBuffer', packet => {
@@ -141,7 +144,7 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
         attempt.position = Math.max(attempt.position, status.currentTime || 0);
         if (status.didJustFinish || !status.playing && !status.isBuffering && nearClipEnd(attempt, status.currentTime)) {
           finishClip(attempt);
-        }
+        } else feed();
       });
       watchPlayback(attempt, opened);
       if (attempt.position > 0) await opened.seekTo(attempt.position, 0, 0);
@@ -153,6 +156,7 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
 
   function playNext() {
     if (closed || current) return;
+    if (!queue.length && feed()) return;
     const clip = queue.shift();
     if (!clip) {
       if (receivingReply) return;
@@ -172,24 +176,46 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
   }
   function enqueue(size: number) {
     const pcm = buffer.subarray(0, size);
-    const chunk = wav(pcm);
+    const chunk = wav(pcm, reply);
     const envelope = voiceEnvelope(pcm);
-    bufferedBytes = 0;
+    const start = sent / BYTES_PER_SECOND;
+    sent += size;
+    buffer.copyWithin(0, size, bufferedBytes);
+    bufferedBytes -= size;
     const file = new File(Paths.cache, `sellerpilot-live-${createMessageId()}.wav`);
     // Prepare the next clip while the current one plays, so it can start without waiting for disk I/O.
     const ready = Promise.resolve().then(() => file.write(chunk));
     void ready.catch(() => {}); // A queued write may fail before playback reaches it.
     queuedBytes += size;
-    queue.push({ file, ready, bytes: size, envelope });
+    queue.push({ file, ready, bytes: size, envelope, reply, start });
     playNext();
+  }
+
+  /** Hands over the next phrase in time for it to follow the one being heard. */
+  function feed() {
+    if (closed || !receivingReply || !bufferedBytes) return false;
+    const ahead = queuedBytes / BYTES_PER_SECOND - (current ? Math.max(current.position, current.player?.currentTime || 0) : 0);
+    const end = reply.divide(sent, ahead);
+    if (!end) return false;
+    enqueue(end - sent);
+    return true;
+  }
+
+  function nextReply() {
+    reply = new ReplyTimeline();
+    sent = 0;
   }
 
   function flush() {
     if (!receivingReply && !bufferedBytes) return;
     receivingReply = false;
     replyOverflow = false;
+    reply.complete = true;
+    // The silence after the last word needs no clip of its own.
+    if (sent && reply.voice() === reply.voice(sent / BYTES_PER_SECOND)) bufferedBytes = 0;
     if (bufferedBytes) enqueue(bufferedBytes);
     else playNext();
+    nextReply();
   }
 
   function interrupt() {
@@ -203,6 +229,7 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
     bufferedBytes = 0;
     replyOverflow = false;
     receivingReply = false;
+    nextReply();
     playing = false;
     callbacks.speaking(false);
     if (!closed) resumeMicrophone();
@@ -219,7 +246,7 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
       if (playing && !playbackMode) {
         await waitForNativeAudioRelease();
         if (closed || !playing) return;
-        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false });
+        await openLoudspeaker();
         playbackMode = true;
       } else if (!muted && !playing && !receivingReply && !capturing) {
         await waitForNativeAudioRelease();
@@ -251,14 +278,14 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
     },
     restartInput() { return syncCapture(true); },
     play(pcm) {
-      if (closed || !pcm.length || pcm.length % 2) return;
+      if (closed || !pcm.length || pcm.length % 2) return undefined;
       receivingReply = true;
-      if (replyOverflow) return;
+      if (replyOverflow) return reply;
       const nextSize = bufferedBytes + pcm.length;
       if (queuedBytes + nextSize > BYTES_PER_SECOND * MAX_PLAYBACK_SECONDS) {
         replyOverflow = true;
         callbacks.playbackIssue?.();
-        return;
+        return reply;
       }
       if (nextSize > buffer.length) {
         const larger = new Uint8Array(Math.max(buffer.length * 2, nextSize));
@@ -267,11 +294,18 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
       }
       buffer.set(pcm, bufferedBytes);
       bufferedBytes = nextSize;
+      reply.add(pcm);
+      feed();
+      return reply;
     },
     flush,
     interrupt,
     level() {
       return current?.player ? envelopeAt(current.clip.envelope, current.player.currentTime || current.position) : 0;
+    },
+    heard() {
+      return current?.player && { reply: current.clip.reply,
+        seconds: current.clip.start + Math.max(current.position, current.player.currentTime || 0) };
     },
     close() {
       if (closed) return;

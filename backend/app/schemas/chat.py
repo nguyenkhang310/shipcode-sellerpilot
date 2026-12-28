@@ -18,7 +18,7 @@ class ChatRequest(BaseModel):
     conversation_id: UUID | None = None
     request_id: UUID | None = None
     # The app's language. Omitted by callers that speak Vietnamese to the service.
-    language: Literal['vi', 'en', 'zh'] | None = None
+    language: Literal['vi', 'en', 'zh', 'hk'] | None = None
     # What the seller saw when `message` is the Vietnamese source of a question the app offered.
     display_text: str | None = Field(default=None, min_length=1, max_length=4_000)
 

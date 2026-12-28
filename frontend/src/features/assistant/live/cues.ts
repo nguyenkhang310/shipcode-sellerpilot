@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { createAudioPlayer } from 'expo-audio';
 import { Asset } from 'expo-asset';
-import { noteNativeAudioRelease, runNativeAudioWork, waitForNativeAudioRelease } from './nativeAudioSession';
+import { noteNativeAudioRelease, openLoudspeaker, runNativeAudioWork, waitForNativeAudioRelease } from './nativeAudioSession';
 
 export function preloadCue(source: number) {
   if (Platform.OS === 'web') {
@@ -64,7 +64,7 @@ export function playCue(source: number, {
       }
       await runNativeAudioWork(async () => {
         await waitForNativeAudioRelease();
-        if (active) await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false });
+        if (active) await openLoudspeaker();
       });
       if (!active) return;
       player = createAudioPlayer(asset.localUri ?? source, { keepAudioSessionActive: true, updateInterval: 40 });
@@ -77,5 +77,9 @@ export function playCue(source: number, {
   }
 
   void play();
-  return { done, stop };
+  return {
+    done, stop,
+    /** Seconds of the recording heard so far. */
+    position: () => active && started ? media?.currentTime ?? player?.currentTime ?? 0 : 0,
+  };
 }

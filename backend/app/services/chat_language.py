@@ -12,7 +12,7 @@ from collections import OrderedDict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from app.ai.chinese import compact
+from app.ai.chinese import CHINESE, HAN, compact, typed_language, written
 from app.ai.contracts import AIProviderError
 from app.ai.quick_reads import foreign_sales_text, read_text
 from app.models.agent_run import AgentRun
@@ -25,7 +25,8 @@ from app.services.stock_language import stock_answer
 
 logger = logging.getLogger(__name__)
 
-TARGETS = {'vi': 'Vietnamese', 'en': 'English', 'zh': 'Simplified Chinese'}
+TARGETS = {'vi': 'Vietnamese', 'en': 'English', 'zh': 'Simplified Chinese',
+           'hk': 'Traditional Chinese as written in Hong Kong, also clear to readers in Taiwan'}
 TRANSLATION_SECONDS = 20
 TODAY = 'Hôm nay shop có bao nhiêu đơn và giá trị đơn hàng bao nhiêu?'
 LOW_STOCK, STOCK, PRODUCTS = 'Những sản phẩm nào sắp hết hàng?', 'Kiểm tra tồn kho', 'Shop đang có những sản phẩm nào?'
@@ -34,14 +35,14 @@ _QUESTIONS = (
     (TODAY, r'how many orders did (?:the shop|we|i) get today,? and what is the order value', r'今天店(?:铺|里)?有多少订单订单金额是多少'),
     (LOW_STOCK, r'(?:which|what) (?:products|items|skus) are (?:running low|low (?:on|in) stock|almost out of stock)'
                 r'|(?:check|show me)? ?low stock',
-                r'(?:哪些|什么)(?:商品|产品|货)(?:快|要|快要)(?:没货|卖完|售罄)了?|(?:查看)?库存不足(?:的商品)?'),
+                r'有?(?:哪些|什么)(?:商品|产品|货)(?:快|要|快要)(?:没货|卖完|售罄)了?|(?:查看)?库存不足(?:的商品)?'),
     (STOCK, r'(?:how is|show me|check) (?:the |our )?(?:stock|inventory)', r'(?:查看)?库存(?:情况)?(?:怎么样|如何)?'),
     (PRODUCTS, r'(?:what|which) products (?:does the shop|do we|do i) have', r'店(?:铺|里)(?:现在)?有(?:哪些|什么)(?:商品|产品)'),
 )
 
-_AMOUNT = re.compile(r'(?<![\w.,])(\d+(?:[.,]\d+)*)(?:\s?(tỷ|tỉ|triệu|tr|nghìn|ngàn|k|billion|million|thousand|百万|千万|亿|万|千)(?![a-zà-ỹ]))?', re.I)
-_UNITS = {'tỷ': 9, 'tỉ': 9, 'billion': 9, 'triệu': 6, 'tr': 6, 'million': 6, '百万': 6, '千万': 7,
-          'nghìn': 3, 'ngàn': 3, 'k': 3, 'thousand': 3, '千': 3, '万': 4, '亿': 8}
+_AMOUNT = re.compile(r'(?<![\w.,])(\d+(?:[.,]\d+)*)(?:\s?(tỷ|tỉ|triệu|tr|nghìn|ngàn|k|billion|million|thousand|百万|百萬|千万|千萬|亿|億|万|萬|千)(?![a-zà-ỹ]))?', re.I)
+_UNITS = {'tỷ': 9, 'tỉ': 9, 'billion': 9, 'triệu': 6, 'tr': 6, 'million': 6, '百万': 6, '百萬': 6, '千万': 7, '千萬': 7,
+          'nghìn': 3, 'ngàn': 3, 'k': 3, 'thousand': 3, '千': 3, '万': 4, '萬': 4, '亿': 8, '億': 8}
 _CODE = re.compile(r'\b(?:[A-Z0-9]+(?:[-_][A-Z0-9]+)+|[A-Z]+\d[A-Z0-9]*)\b')
 
 
@@ -97,7 +98,7 @@ async def translate(provider, text, language, *, previous=None):
                 result = (await call(text, target=TARGETS[language], previous=previous, correction=lost)).strip()
                 lost = lost_facts(text, result)
                 if result and not lost:
-                    result = result if language == 'vi' else localized_numbers(result)
+                    result = result if language == 'vi' else written(language, localized_numbers(result))
                     _translations[key] = result
                     if len(_translations) > 256:
                         _translations.popitem(last=False)
@@ -112,13 +113,17 @@ def reply_language(payload):
     """The language the seller wrote in; the app's language when the text does not tell."""
     if not payload.language:
         return 'vi'
-    return spoken_language(payload.display_text or payload.message, None, payload.language)
+    text = payload.display_text or payload.message
+    language = spoken_language(text, None, payload.language)
+    # Typed characters show which script the seller reads.
+    return typed_language(text, language) if language in CHINESE and HAN.search(text) else language
 
 
 def known_question(message, language):
-    text = compact(message) if language == 'zh' else read_text(message).strip(' .?!')
-    return next((vietnamese for vietnamese, english, chinese in _QUESTIONS
-                 if re.fullmatch(chinese if language == 'zh' else english, text)), None)
+    chinese = language in CHINESE
+    text = compact(message) if chinese else read_text(message).strip(' .?!')
+    return next((vietnamese for vietnamese, english, han in _QUESTIONS
+                 if re.fullmatch(han if chinese else english, text)), None)
 
 
 async def shop_message(payload, language, provider, *, previous=None):
@@ -140,7 +145,7 @@ async def shown_reply(data, language, provider, *, today):
             if data.tool == 'get_shop_summary':
                 answer = (english_sales_answer if language == 'en' else chinese_sales_answer)(data.facts, today=today)
                 # Live reads the same sentence aloud and says the currency in words.
-                return re.sub(r'(?<=\d) ?(?:dong|越南盾)', '₫', answer)
+                return written(language, re.sub(r'(?<=\d) ?(?:dong|越南盾)', '₫', answer))
             if data.tool == 'prepare_daily_plan':
                 return plan_answer(data.facts, language)
             if data.tool == 'refuse_instruction':

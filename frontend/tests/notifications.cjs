@@ -116,7 +116,7 @@ async function open(browser, { language = 'vi', theme = 'light', width = 390, he
     assert.deepEqual(blocked.errors, []);
     await blocked.page.close();
 
-    await Promise.all([['en', 'light', 320], ['zh', 'dark', 390], ['en', 'dark', 1024]].map(async ([language, theme, width]) => {
+    await Promise.all([['en', 'light', 320], ['zh', 'dark', 390], ['hk', 'light', 390], ['en', 'dark', 1024]].map(async ([language, theme, width]) => {
       const view = await open(browser, { language, theme, width, height: 760 });
       await view.arrive();
       const box = await view.page.getByTestId('notification-banner').boundingBox();

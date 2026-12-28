@@ -281,7 +281,7 @@ def test_old_rows_are_tidied_but_current_sessions_stay(shop):
     assert feed(client, auth)['items'] == []
 
 
-@pytest.mark.parametrize('language', ['vi', 'en', 'zh'])
+@pytest.mark.parametrize('language', ['vi', 'en', 'zh', 'hk'])
 def test_push_text_covers_every_kind(language):
     for kind, payload in (('orders', {'count': 2}), ('inventory', {'count': 1, 'items': [{'sku': 'A', 'stock': 0}]}),
                           ('inventory', {'count': 2, 'items': [{'sku': 'A', 'stock': 0}, {'sku': 'B', 'stock': 3}]}), ('reviews', {'count': 1})):

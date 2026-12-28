@@ -1,6 +1,7 @@
 """Read-only shop grounding for Gemini Live, using the same queries as chat."""
 from datetime import date, datetime, timedelta
 
+from app.ai.chinese import CHINESE, written
 from app.ai.contracts import ParsedCommand
 from app.ai.fallback import extract_sku, normalize_text, parse_fallback
 from app.ai.quick_reads import foreign_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
@@ -155,10 +156,10 @@ ENGLISH_PERIOD_MESSAGES = {
 
 
 def strategy_summary(brief, *, language='vi'):
-    if language == 'zh':
+    if language in CHINESE:
         focus = (brief.get('focus_product') or {}).get('name')
-        return (f'先为{focus}做一个小测试。完整的方案我放在聊天里了。'
-                if focus else '先从一个小测试开始。完整的方案和衡量方法都在聊天里。')
+        return written(language, f'先为{focus}做一个小测试。完整的方案我放在聊天里了。'
+                       if focus else '先从一个小测试开始。完整的方案和衡量方法都在聊天里。', keep=(focus,))
     if language == 'en':
         focus = (brief.get('focus_product') or {}).get('name')
         return (f'Start with one small test for {focus}. I put the full plan in our chat.'
@@ -243,12 +244,12 @@ def inspect_shop(session, shop, question, spoken='', *, conversation_id=None, sa
     if command.intent == 'shop_summary':
         if result['tool'] == 'get_shop_summary':
             answer = (english_sales_answer(facts, today=today) if language == 'en'
-                      else chinese_sales_answer(facts, today=today) if language == 'zh'
+                      else written(language, chinese_sales_answer(facts, today=today)) if language in CHINESE
                       else summary_reply(facts, today=today, concise=True, focused=True))
             spoken_summary = answer.replace('**', '').replace('\n', ' ')
         elif language != 'vi':
             issue = command.sales_period_issue or 'future_period'
-            answer = (CHINESE_PERIOD_MESSAGES if language == 'zh' else ENGLISH_PERIOD_MESSAGES)[issue]
+            answer = (ENGLISH_PERIOD_MESSAGES[issue] if language == 'en' else written(language, CHINESE_PERIOD_MESSAGES[issue]))
 
     if command.intent == 'sales_advice':
         brief = attach_business_brief(shop, facts, message=planning_message, history=history, preferences=preferences)

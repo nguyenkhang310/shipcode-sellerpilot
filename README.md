@@ -342,12 +342,17 @@ Live tự chọn key khi mở phiên và thử key hợp lệ tiếp theo khi ke
 hoặc đang chạm hạn mức. `GEMINI_PROJECT_ID` là tùy chọn. Khi để trống, backend thử
 key tiếp theo và tạm nghỉ riêng key vừa gặp 429. Các key có cùng Project ID
 được tạm nghỉ cùng nhau khi project chạm hạn mức.
-Model Live mặc định là `gemini-3.8-live`. Tiếng Việt có giọng nam Iapetus và giọng nữ Erinome.
+Model Live mặc định là `gemini-3.8-live`. Giọng nữ là Sulafat cho mọi ngôn ngữ. Giọng nam là Sadachbia khi nói tiếng Việt, tiếng phổ thông, tiếng Quảng Đông và Puck khi nói tiếng Anh.
+Câu chào thu sẵn trong `frontend/assets/live-greetings/` dùng cùng giọng; khi đổi giọng trong
+`backend/app/services/live_language.py`, thu lại câu chào. App tự cân độ lớn của câu trả lời cho loa điện thoại.
+Live cất tiếng ngay khi nhận được cụm từ đầu tiên và hiện từng chữ theo nhịp giọng đang phát.
+Trong Live, luồng sáng nằm ngay trong thanh điều khiển và nhảy theo giọng của người bán lẫn trợ lý. Trên iOS 26 trở lên, nút nổi, công tắc chọn và ô chọn đang di chuyển ở thanh dưới dùng Liquid Glass của hệ thống; máy khác dùng hiệu ứng vẽ tương đương. Khi thay file lời chào, cập nhật luôn chuỗi độ lớn trong `frontend/src/features/assistant/live/greetings.ts`.
 Sau khi chạy `npm ci` và khởi động lại `npm run demo`, đăng nhập rồi mở **Trợ lý**.
 Bấm nút sóng âm cạnh ô chat trống và cấp quyền micro khi được hỏi.
-Mục **Shop → Ngôn ngữ ứng dụng** đổi toàn bộ app sang tiếng Việt, tiếng Anh hoặc tiếng Trung giản thể.
-Chat trả lời theo ngôn ngữ của câu hỏi. Tên sản phẩm, đơn hàng và nội dung do người bán nhập giữ nguyên.
-Mục **Shop → Giọng trợ lý** lưu ngôn ngữ và lựa chọn giọng nam/nữ cho ba ngôn ngữ này.
+Mục **Shop → Ngôn ngữ ứng dụng** đổi toàn bộ app sang tiếng Việt, tiếng Anh, tiếng Trung giản thể (简体中文) hoặc phồn thể (繁體中文, cho Hong Kong và Đài Loan).
+Chat trả lời theo ngôn ngữ và kiểu chữ của câu hỏi. Tên sản phẩm, đơn hàng và nội dung do người bán nhập giữ nguyên.
+Mục **Shop → Giọng trợ lý** lưu lựa chọn giọng nam/nữ và ngôn ngữ mở đầu: tiếng Việt, tiếng Anh, tiếng phổ thông hoặc tiếng Quảng Đông.
+Khi app dùng chữ phồn thể, Live nói tiếng Quảng Đông và đổi sang tiếng phổ thông kiểu Đài Loan nếu bạn nói tiếng phổ thông.
 Lựa chọn áp dụng cho giọng nói, nhận diện lời nói và báo cáo của phiên Live tiếp theo.
 Web dùng `http://localhost:8081` hoặc HTTPS để trình duyệt cho phép micro. Trên
 iOS/Android dùng Expo Go tương thích SDK 58 và quét QR mới. Nếu dùng bản native
@@ -365,7 +370,7 @@ vào bản nháp ngay khi chọn xong. Khi trợ lý đọc lại thông tin, b�
 «xác nhận đăng» để đăng vào gian hàng đang dùng. Nếu không chọn ảnh mới, Live
 giữ lại các ảnh đã có trong bản nháp.
 
-Live phát lời chào lưu sẵn theo ngôn ngữ (Việt, Anh, Trung) và giọng đã chọn trong lúc
+Live phát lời chào lưu sẵn theo ngôn ngữ (Việt, Anh, phổ thông, Quảng Đông) và giọng đã chọn trong lúc
 kết nối. Micro bắt đầu nghe sau lời chào. Khi điện thoại đổi mạng, Live nối lại đúng cuộc
 trò chuyện và phiên cũ tự đóng. Dùng nút mic để tắt hoặc bật trong phiên và chỉnh âm lượng bằng nút âm lượng của thiết bị. Live tối đa 3 phút. Bản chép lời và báo cáo
 được lưu trong cùng cuộc chat. SellerPilot không lưu bản ghi âm Live.
@@ -755,7 +760,7 @@ backend/tests/fixtures/        Bộ ca kiểm thử ý định, không nạp và
 | iPhone không kết nối | Cùng Wi-Fi, IP LAN đúng, API bind `0.0.0.0`, firewall cho phép cổng 8000/5011; restart Expo sau sửa `.env`. |
 | Chat phản hồi dự phòng | Kiểm tra health, chạy `npm run ai:check` với provider đã cấu hình và đọc `fallback_reason`/`stage` trong log. |
 | `no such table: chat_request` | Từ `backend/`, chạy `.venv/bin/alembic upgrade head`, rồi restart API. |
-| Danh sách thông báo báo lỗi `503` | Database của API chưa có bảng mới. Dừng rồi chạy lại `npm run demo`, lệnh này tự chạy migration. |
+| Danh sách thông báo báo lỗi `503` | Database của API chưa có bảng mới. API tự cập nhật database cũ mỗi khi khởi động hoặc tự nạp lại. Nếu vẫn còn lỗi, xem log của API rồi chạy lại `npm run demo`. |
 | Gửi ảnh báo dữ liệu quá lớn (`413`) | Mỗi sản phẩm tối đa 6 ảnh, mỗi ảnh tối đa 8 MB. Chọn ảnh nhỏ hơn. |
 | Shop database không tồn tại | Chạy bootstrap UTE MALL trước API; không sửa tên thư mục bằng tay. |
 | Chọn ảnh nhưng chưa gửi | Đây là bản đính kèm. Nhập yêu cầu rồi bấm nút gửi; chọn ảnh không tự đăng hàng. |

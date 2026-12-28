@@ -79,6 +79,32 @@ const paid = (route, extra = {}) => route.fulfill({ headers: cors, json: { data:
     assert.deepEqual(errors, []);
     await page.close();
 
+    // The chat opens with four suggestions. The waiting orders are named, and the cards step aside while typing.
+    const chat = await open(browser, { answer: paid });
+    const asked = [];
+    await chat.page.route('**/api/v1/chat', route => { if (route.request().method() === 'POST') asked.push(route.request().postDataJSON().message); return route.abort(); });
+    await chat.page.getByRole('tab', { name: 'SellerPilot' }).click();
+    const cards = chat.page.getByTestId('chat-suggestions');
+    await cards.waitFor();
+    assert.deepEqual(await cards.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))),
+      ['Tình hình hôm nay', '3 đơn chờ xác nhận', 'Đăng bán từ ảnh', 'Kế hoạch 7 ngày tới']);
+    const box = chat.page.getByLabel('Nhắn cho SellerPilot');
+    await box.click();
+    await cards.waitFor({ state: 'detached' });
+    await box.blur();
+    await cards.waitFor();
+    const picker = chat.page.waitForEvent('filechooser');
+    await cards.getByRole('button', { name: 'Đăng bán từ ảnh' }).click();
+    await (await picker).setFiles(require('node:path').join(__dirname, '../assets/shipcode-logo-app.png'));
+    await cards.waitFor({ state: 'detached' });
+    await chat.page.getByText('1/6').waitFor();
+    await chat.page.getByRole('button', { name: 'Tạo cuộc trò chuyện mới' }).click();
+    await cards.getByRole('button', { name: '3 đơn chờ xác nhận' }).click();
+    await cards.waitFor({ state: 'detached' });
+    assert.deepEqual(asked, ['Hôm nay mình cần làm gì?']);
+    assert.deepEqual(chat.errors, []);
+    await chat.page.close();
+
     // Two quick taps confirm each order once.
     const twice = await open(browser, { answer: async route => { await new Promise(done => setTimeout(done, 120)); return paid(route); } });
     await twice.card.getByRole('button', { name: 'Duyệt nhanh 3 đơn' }).click();
@@ -93,8 +119,8 @@ const paid = (route, extra = {}) => route.fulfill({ headers: cors, json: { data:
     assert.equal(await old.card.getByText(/Duyệt nhanh/).count(), 0);
     await old.page.close();
 
-    // Three languages at three widths, light and dark.
-    await Promise.all([['vi', 'dark', 320], ['en', 'light', 320], ['zh', 'dark', 390], ['en', 'dark', 1024], ['zh', 'light', 1280]].map(async ([language, theme, width]) => {
+    // Every language at several widths, light and dark.
+    await Promise.all([['vi', 'dark', 320], ['en', 'light', 320], ['zh', 'dark', 390], ['hk', 'dark', 320], ['en', 'dark', 1024], ['zh', 'light', 1280], ['hk', 'light', 390]].map(async ([language, theme, width]) => {
       const { t } = i18n(language);
       const view = await open(browser, { language, theme, width, height: 760, answer: paid });
       await view.card.getByRole('button', { name: t('Duyệt nhanh {count} đơn', { count: 3 }) }).click();
@@ -109,6 +135,6 @@ const paid = (route, extra = {}) => route.fulfill({ headers: cors, json: { data:
       assert.deepEqual(view.errors, []);
       await view.page.close();
     }));
-    console.log('PASS to-do order, selection, lost reply, changed order, double tap, older server, languages and widths');
+    console.log('PASS to-do order, chat suggestions, selection, lost reply, changed order, double tap, older server, languages and widths');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

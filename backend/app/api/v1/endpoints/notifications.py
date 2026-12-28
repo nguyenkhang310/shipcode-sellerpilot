@@ -26,7 +26,7 @@ class DeviceToken(BaseModel):
 
 
 class DeviceRequest(DeviceToken):
-    language: Literal['vi', 'en', 'zh'] = 'vi'
+    language: Literal['vi', 'en', 'zh', 'hk'] = 'vi'
 
 
 @router.get('')

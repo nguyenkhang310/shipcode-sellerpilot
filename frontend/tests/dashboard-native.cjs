@@ -8,7 +8,7 @@ const {useI18n}=require('./i18n-fixture.cjs');
 const compile=(file,modules)=>{
  const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const loaded={exports:{}};
- vm.runInNewContext('(function(require,module,exports){'+code+'\n})',{})(name=>{
+ vm.runInNewContext('(function(require,module,exports){'+code+'\n})',{setTimeout,clearTimeout})(name=>{
   if(name==='react')return React;if(name==='react/jsx-runtime')return qa('react/jsx-runtime');
   if(!(name in modules))throw Error('Unexpected import '+name);return modules[name];
  },loaded,loaded.exports);return loaded.exports;
@@ -87,18 +87,85 @@ test('compact dock uses iPhone home-indicator clearance and keeps Android naviga
  }
 });
 
-test('the raised logo and selection are positioned before the first native layout, including remount and resize',async()=>{
- const viewport={width:390};
+// Animated values that hold plain numbers. Running animations wait in `pending` until a test ends them.
+function animated(pending){
+ const number=value=>typeof value==='number'?value:value.value;
+ const derived=read=>({get value(){return read();},interpolate:options=>line(()=>read(),options)});
+ const line=(read,{inputRange:[a,b],outputRange:[from,to]})=>derived(()=>from+(to-from)*Math.min(1,Math.max(0,(read()-a)/(b-a))));
  class Value{
   constructor(value){this.value=value;}
   setValue(value){this.value=value;}
   stopAnimation(){}
+  interpolate(options){return line(()=>this.value,options);}
  }
- const animate=(value,{toValue})=>({start(){value.setValue(toValue);},stop(){}});
+ const animate=(value,{toValue})=>({finish(){value.setValue(toValue);},start(){this.finish();},stop(){}});
+ const together=parts=>({finish(){parts.forEach(part=>part.finish());},
+  start(done){const run={end:()=>{this.finish();done?.({finished:true});}};this.run=run;pending.add(run);},stop(){pending.delete(this.run);}});
+ const of=work=>(a,b)=>derived(()=>work(number(a),number(b)));
+ return {Value,View:'AnimatedView',timing:animate,spring:animate,parallel:together,sequence:together,
+  add:of((a,b)=>a+b),subtract:of((a,b)=>a-b),multiply:of((a,b)=>a*b),divide:of((a,b)=>a/b)};
+}
+
+test('the selection crosses the bar as one drop of system glass and leaves nothing over the labels at rest',async()=>{
+ const pending=new Set();
+ const finish=()=>act(async()=>{for(const run of [...pending]){pending.delete(run);run.end();}});
+ const load=available=>compile('components/ui/LiquidGlass.tsx',{
+  'react-native':{Platform:{OS:'ios'},View:'View',StyleSheet:{create:v=>v,absoluteFill:{},hairlineWidth:.5},Animated:animated(pending),Easing:{out:v=>v,quad:v=>v,cubic:v=>v},
+   AccessibilityInfo:{isReduceTransparencyEnabled:async()=>false,addEventListener:()=>({remove(){}})}},
+  'expo-glass-effect':{GlassView:'GlassView',isGlassEffectAPIAvailable:()=>available,isLiquidGlassAvailable:()=>true},
+ });
+ for(const available of [true,false]){
+  const {useLiquidMove,LiquidLens}=load(available);let move;
+  const Bar=({x,shown=true,width=70,reduceMotion=false})=>{move=useLiquidMove({x,width,radius:24,shown,reduceMotion});return React.createElement(LiquidLens,{move,dark:false,testID:'lens'});};
+  let root;await act(async()=>{root=create(React.createElement(Bar,{x:0}));});
+  const glass=()=>root.root.findAllByType('GlassView')[0]?.props.glassEffectStyle;
+  const at=()=>move.pill.transform[0].translateX.value;
+  try{
+   assert.equal(glass(),undefined,'No glass while the selection rests');assert.equal(at(),0);
+   await act(async()=>root.update(React.createElement(Bar,{x:140})));
+   assert.equal(move.moving,true);assert.equal(glass(),available?'clear':undefined);
+   // A second tap replaces the move under way.
+   await act(async()=>root.update(React.createElement(Bar,{x:280})));
+   assert.equal(pending.size,1);
+   await finish();
+   assert.equal(move.moving,false);assert.equal(glass(),undefined,'The glass is taken away, not only cleared');assert.equal(at(),280);
+   assert.equal(move.pill.opacity.value,1);assert.equal(move.lift.value,0);
+   await act(async()=>root.update(React.createElement(Bar,{x:140,shown:false})));await finish();
+   assert.equal(move.pill.opacity.value,0,'The raised logo shows its own selection');
+   await act(async()=>root.update(React.createElement(Bar,{x:0,reduceMotion:true})));
+   assert.equal(pending.size,0);assert.equal(at(),0);assert.equal(move.moving,false);
+   await act(async()=>root.update(React.createElement(Bar,{x:90,width:90})));
+   assert.equal(pending.size,0,'A new width places the selection without a slide');assert.equal(at(),90);
+  }finally{await act(async()=>root.unmount());}
+ }
+});
+
+test('a switch uses the system control where Liquid Glass exists and the drawn one elsewhere',async()=>{
+ const native={View:'View',Text:'Text',StyleSheet:{create:v=>v},Animated:{View:'AnimatedView'}};
+ for(const system of [true,false]){
+  const chosen=[];
+  const {Segmented}=compile('components/ui/Segmented.tsx',{'react-native':native,'../layout/useLayout':{useNarrowLayout:()=>false},'../layout/useReducedMotion':{useReducedMotion:()=>true},
+   '../../theme/ThemeProvider':{useTheme:()=>({ui:{},isDark:true})},'./LiquidGlass':{LiquidLens:'Lens',useLiquidMove:()=>({})},'./Tap':{Tap:'Tap'},
+   './NativeSegments':{hasNativeSegments:()=>system,NativeSegments:'SystemSwitch'}});
+  let root;await act(async()=>{root=create(React.createElement(Segmented,{label:'Ngôn ngữ',options:[['vi','Tiếng Việt'],['en','English'],['zh','简体中文'],['hk','繁體中文']],value:'en',onChange:value=>chosen.push(value)}));});
+  try{
+   const drawn=root.root.findAllByType('Tap'),native=root.root.findAllByType('SystemSwitch');
+   assert.equal(drawn.length,system?0:4);assert.equal(native.length,system?1:0);
+   if(!system){drawn[2].props.onPress();assert.deepEqual(chosen,['zh']);continue;}
+   const {props}=native[0];
+   assert.deepEqual([...props.titles],['Tiếng Việt','English','简体中文','繁體中文']);assert.equal(props.index,1);assert.equal(props.dark,true);assert.equal(props.label,'Ngôn ngữ');
+   props.onChange(1);props.onChange(9);assert.deepEqual(chosen,[],'Only a real change is reported');
+   props.onChange(2);assert.deepEqual(chosen,['zh']);
+  }finally{await act(async()=>root.unmount());}
+ }
+});
+
+test('the raised logo and selection are positioned before the first native layout, including remount and resize',async()=>{
+ const viewport={width:390};
  const native={Platform:{OS:'ios',select:styles=>styles.ios||styles.default},StyleSheet:{create:v=>v,absoluteFill:{},hairlineWidth:.5},
   View:'View',Text:'Text',Image:'Image',Pressable:({children,...props})=>React.createElement('Pressable',props,typeof children==='function'?children({pressed:false}):children),useWindowDimensions:()=>viewport,
   AccessibilityInfo:{isReduceTransparencyEnabled:async()=>false,addEventListener:()=>({remove(){}})},
-  Animated:{Value,View:'AnimatedView',timing:animate,spring:animate},Easing:{out:v=>v,cubic:v=>v}};
+  Animated:animated(new Set()),Easing:{out:v=>v,quad:v=>v,cubic:v=>v}};
  const geometry=compile('components/layout/dockGeometry.ts',{'react-native':native});
  const tokens=compile('theme/tokens.ts',{});
  const {createMobileStyles}=compile('theme/mobileStyles.ts',{'react-native':native,'./tokens':tokens,'../components/layout/dockGeometry':geometry});
@@ -108,14 +175,16 @@ test('the raised logo and selection are positioned before the first native layou
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({bottom:34})},
   '../../theme/ThemeProvider':{useTheme:()=>({ui,isDark:false,BRAND:tokens.BRAND})},
   '../ui/InterfaceIcon':{InterfaceIcon:'Icon'},
+  '../ui/LiquidGlass':compile('components/ui/LiquidGlass.tsx',{'react-native':native,
+   'expo-glass-effect':{GlassView:'GlassView',isGlassEffectAPIAvailable:()=>true,isLiquidGlassAvailable:()=>true}}),
   'react-native-svg':{__esModule:true,default:'Svg',Defs:'Defs',LinearGradient:'Gradient',Path:'Path',Stop:'Stop'},
   './DockMask':{DockMask:({children})=>React.createElement('Mask',null,children)},
   './DockMaterial':{DockMaterial:'Material'},'./dockAppearance':compile('components/layout/dockAppearance.ts',{}),
   './dockGeometry':geometry,'../../i18n/LanguageProvider':{useI18n},
-  './navItems':compile('components/layout/navItems.ts',{'../../../assets/sellerpilot-tab-logo.png':1}),
+  './navItems':compile('components/layout/navItems.ts',{'../../../assets/sellerpilot-tab-logo.png':1}),'./useKeyboard':{KEYBOARD_SPRING:{}},
  });
  let root;const selected=[];
- const render=tab=>React.createElement(BottomNav,{tab,onTab:next=>selected.push(next),reduceMotion:true});
+ const render=(tab,hidden)=>React.createElement(BottomNav,{tab,hidden,onTab:next=>selected.push(next),reduceMotion:true});
  await act(async()=>{root=create(render('orders'));});
  try{
   const verify=index=>{
@@ -131,5 +200,10 @@ test('the raised logo and selection are positioned before the first native layou
   await act(async()=>root.update(render('home')));verify(0);
   await act(async()=>root.root.findAllByType('Pressable').find(node=>node.props.accessibilityLabel==='SellerPilot').props.onPress());
   assert.deepEqual(selected,['assistant']);
+  const dock=()=>root.root.findByProps({testID:'bottom-dock'}).props,drop=()=>flatten(dock().style).transform[0].translateY.value;
+  assert.equal(drop(),0);
+  await act(async()=>root.update(render('home',true)));
+  assert(drop()>=geometry.DOCK_HEIGHT+16,'The whole dock leaves the screen under the keyboard');assert.equal(dock().pointerEvents,'none');
+  await act(async()=>root.update(render('home',false)));assert.equal(drop(),0);
  }finally{await act(async()=>root.unmount());}
 });

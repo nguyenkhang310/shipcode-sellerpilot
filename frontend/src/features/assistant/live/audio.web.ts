@@ -1,5 +1,5 @@
 import {
-  MAX_PLAYBACK_SECONDS, REPLY_SAMPLE_RATE, WEB_REPLY_RATE, WEB_VI_REPLY_RATE, ReplyVolume, envelopeAt, voiceEnvelope,
+  MAX_PLAYBACK_SECONDS, REPLY_SAMPLE_RATE, WEB_REPLY_RATE, WEB_VI_REPLY_RATE, ReplyTimeline, envelopeAt, loudReply, voiceEnvelope,
   type AudioCallbacks, type LiveAudio,
 } from './audioTypes';
 
@@ -55,33 +55,39 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
   let input: MediaStreamAudioSourceNode | undefined;
   let worklet: AudioWorkletNode | undefined;
   let closed = false, muted = false, playAt = 0;
-  let bufferedBytes = 0, replyOverflow = false;
+  let bufferedBytes = 0, replyOverflow = false, receiving = false;
+  let reply = new ReplyTimeline();
+  /** Bytes of the reply already on the schedule. */
+  let sent = 0;
   const packets: Uint8Array[] = [];
-  const sources = new Map<AudioBufferSourceNode, { envelope: Float32Array; start: number }>();
-  function resetBuffer() {
-    packets.length = bufferedBytes = 0;
-    replyOverflow = false;
+  const sources = new Map<AudioBufferSourceNode, { envelope: Float32Array; start: number; end: number; reply: ReplyTimeline; from: number }>();
+  function nextReply() {
+    packets.length = bufferedBytes = sent = 0;
+    replyOverflow = receiving = false;
+    reply = new ReplyTimeline();
   }
   function interrupt() {
     for (const node of sources.keys()) { node.onended = null; node.stop(); node.disconnect(); }
     sources.clear(); playAt = 0;
-    resetBuffer();
+    nextReply();
     callbacks.speaking(false);
   }
-  function scheduleBuffered() {
-    if (!bufferedBytes) { resetBuffer(); return; }
-    const pcm = new Uint8Array(bufferedBytes);
+  function schedule(size: number) {
+    if (!size) return;
+    const waiting = new Uint8Array(bufferedBytes);
     let offset = 0;
     for (const packet of packets) {
-      pcm.set(packet, offset);
+      waiting.set(packet, offset);
       offset += packet.length;
     }
-    resetBuffer();
-    const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-    const volume = new ReplyVolume(pcm);
-    const buffer = context.createBuffer(1, pcm.length / 2, REPLY_SAMPLE_RATE);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < channel.length; i++) channel[i] = volume.sample(samples.getInt16(i * 2, true) / 32768);
+    const pcm = waiting.subarray(0, size), from = sent / (2 * REPLY_SAMPLE_RATE);
+    packets.length = 0;
+    if (size < bufferedBytes) packets.push(waiting.subarray(size));
+    bufferedBytes -= size;
+    sent += size;
+    const voice = loudReply(pcm, reply.loudness);
+    const buffer = context.createBuffer(1, voice.length, REPLY_SAMPLE_RATE);
+    buffer.getChannelData(0).set(voice);
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.playbackRate.value = playbackRate;
@@ -89,16 +95,22 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
     node.onended = () => {
       node.disconnect();
       sources.delete(node);
-      if (!sources.size) {
-        playAt = 0;
-        callbacks.speaking(false);
-      }
+      if (sources.size) { feed(); return; }
+      playAt = 0;
+      // Between two phrases of one reply the assistant still has the word.
+      if (!feed() && !receiving) callbacks.speaking(false);
     };
     const start = Math.max(playAt, context.currentTime + .015);
     node.start(start);
-    sources.set(node, { envelope: voiceEnvelope(pcm), start });
     playAt = start + buffer.duration / playbackRate;
+    sources.set(node, { envelope: voiceEnvelope(pcm), start, end: playAt, reply, from });
     callbacks.speaking(true);
+  }
+  function feed() {
+    if (!receiving) return false;
+    const end = reply.divide(sent, Math.max(0, playAt - context.currentTime) * playbackRate);
+    if (end) schedule(end - sent);
+    return Boolean(end);
   }
   async function captureMicrophone() {
     let captured: MediaStream;
@@ -153,19 +165,26 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
       input.connect(worklet);
     },
     play(pcm) {
-      if (closed || !pcm.length || pcm.length % 2 || replyOverflow) return;
+      if (closed || !pcm.length || pcm.length % 2) return undefined;
+      receiving = true;
+      if (replyOverflow) return reply;
       const totalSeconds = (bufferedBytes + pcm.length) / (2 * REPLY_SAMPLE_RATE)
         + Math.max(0, playAt - context.currentTime) * playbackRate;
       if (totalSeconds > MAX_PLAYBACK_SECONDS) {
         replyOverflow = true;
         callbacks.playbackIssue?.();
-        return;
+        return reply;
       }
       packets.push(pcm);
       bufferedBytes += pcm.length;
+      reply.add(pcm);
+      feed();
+      return reply;
     },
     flush() {
-      scheduleBuffered();
+      reply.complete = true;
+      schedule(bufferedBytes);
+      nextReply();
       if (!sources.size) callbacks.speaking(false);
     },
     interrupt,
@@ -176,6 +195,13 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
         if (value) return value;
       }
       return 0;
+    },
+    heard() {
+      const now = context.currentTime - (context.outputLatency || 0);
+      for (const { reply, from, start, end } of sources.values()) {
+        if (now >= start && now < end) return { reply, seconds: from + (now - start) * playbackRate };
+      }
+      return undefined;
     },
     close() {
       if (closed) return;

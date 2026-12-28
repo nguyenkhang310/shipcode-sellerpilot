@@ -10,6 +10,6 @@ export function LanguageSettings() {
   return <View testID="language-settings" style={{ gap: 10 }}>
     <Text style={ui.productName}>{t('Ngôn ngữ ứng dụng')}</Text>
     <Segmented label={t('Ngôn ngữ ứng dụng')} value={language} onChange={setLanguage}
-      options={LANGUAGES.map(item => [item.code, item.label] as const)} />
+      options={LANGUAGES.map(item => [item.code, item.label, item.short] as const)} />
   </View>;
 }

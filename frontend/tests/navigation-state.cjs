@@ -35,20 +35,20 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
   'react-native':{View:'View',Text:'Text',Linking:{openURL:async()=>{}},Keyboard:{dismiss(){}}},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34})},
   '../api/client':{STORE_URL:'https://store.example.test'},'../features/dashboard/useManagement':{useManagement:()=>dashboard},
-  './navigation':{initialTab:()=> 'home'},'../components/layout/TopBar':{TopBar:'TopBar'},
+  './navigation':{initialTab:()=> 'home'},'../components/layout/TopBar':{TopBar:'TopBar',HEADER_HEIGHT:72},
   '../components/layout/BottomNav':{BottomNav:Dock},'../features/dashboard/DashboardScreen':{DashboardScreen:Dashboard},
   '../features/dashboard/ManagementSheet':{ManagementSheet:Panel},'../features/assistant/AssistantChat':{AssistantChat:Assistant},
-  '../theme/ThemeProvider':{useTheme:()=>({ui})},'../integrations/extension':{inExtension:()=>false},
+  '../theme/ThemeProvider':{useTheme:()=>({ui}),usePaperTheme:on=>({IOS:{bg:on?'paper':'page'}}),PaperTheme:({children})=>children},'../integrations/extension':{inExtension:()=>false},
   '../integrations/ExtensionBar':{},'../i18n/LanguageProvider':{useI18n},
   '../components/layout/SideNav':{SideNav:'SideNav'},'../components/layout/useLayout':{useWideLayout:()=>wide},
   '../components/layout/KeyboardFrame':{KeyboardFrame:'KeyboardFrame'},'../components/layout/useKeyboard':{useKeyboard:()=>({visible:typing})},
-  '../features/assistant/live/stage':{useLiveStageOpen:()=>live},
+  '../features/assistant/live/liveOpen':{useLiveOpen:()=>live},
   '../features/notifications/content':{notificationText:item=>({title:item.kind,body:''}),openNotification:(kind,open)=>open({kind})},
   '../features/notifications/NotificationBanner':{NotificationBanner:'Banner'},
   '../features/notifications/system':{listenSystem:open=>{opened=open;return()=>{};},showSystem:(...shown)=>system.push(shown)},
   '../features/notifications/systemAlerts':{systemAlerts:{restore:async()=>{}}},
   '../features/notifications/useNotifications':{useNotifications:onNews=>{announce=onNews;return feed;}},
-  '../features/assistant/live/LiveStage':{LiveStage:'LiveStage'},'../components/layout/useReducedMotion':{useReducedMotion:()=>false},
+  '../components/layout/useReducedMotion':{useReducedMotion:()=>false},
  });
  const props={darkMode:false,onDarkModeChange(){}};let root;
  await act(async()=>{root=create(React.createElement(AppShell,props));});
@@ -58,13 +58,15 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
   for(const tab of ['products','orders','shop'])await select(tab);
   assert.equal(renders.dashboard,warm.dashboard);assert.equal(renders.assistant,warm.assistant,'A hidden conversation must not be parsed again for every unrelated tab switch');
   await select('assistant');
+  const top=()=>root.root.findByType('TopBar').props.floating;
+  assert.equal(top(),true,'On a phone the conversation runs under the header');
   await act(async()=>root.root.findByType('Chat').props.setDraft('Giữ bản nháp này'));
   const before={...renders};
   dashboard={...dashboard,data:{tasks:{},order_count:2}};
   await act(async()=>root.update(React.createElement(AppShell,props)));
   assert.equal(renders.assistant,before.assistant);assert.equal(renders.products,before.products);assert.equal(renders.orders,before.orders);assert.equal(renders.dock,before.dock,'Do not reconfigure the glass during dashboard polling');
   assert.equal(renders.dashboard,before.dashboard+1);
-  await select('home');await select('assistant');
+  await select('home');assert.equal(top(),false);await select('assistant');
   assert.equal(root.root.findByType('Chat').props.draft,'Giữ bản nháp này');assert.equal(mounts.assistant,1);
   for(const tab of ['products','orders','assistant','shop','home']){
    await select(tab);
@@ -75,10 +77,11 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
    }
   }
   typing=true;await act(async()=>root.update(React.createElement(AppShell,{...props,darkMode:true})));
-  assert.equal(root.root.findAllByType('Dock').length,0,'The dock never sits between the composer and the keyboard');
+  assert.equal(root.root.findByType('Dock').props.hidden,true,'The dock never sits between the composer and the keyboard');
   typing=false;wide=true;await act(async()=>root.update(React.createElement(AppShell,props)));
   assert.equal(root.root.findAllByType('Dock').length,0);assert.equal(root.root.findAllByType('SideNav').length,1);
-  // News keeps every tab as it is, waits while the Live light covers the header and opens the right list.
+  assert.equal(root.root.findByType('TopBar').props.floating,false);
+  // News keeps every tab as it is, waits while Live is on and opens the right list.
   const quiet={...renders};
   await act(async()=>announce([{id:7,kind:'orders'},{id:6,kind:'inventory'}]));
   assert.equal(root.root.findByType('Banner').props.item.id,7);assert.deepEqual(system.map(item=>item[0]),['orders','inventory']);
@@ -93,20 +96,43 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
  }finally{await act(async()=>root.unmount());}
 });
 
+test('on iOS every layout change of the keyboard lands in one animated commit',async()=>{
+ const listeners={},animations=[],commits=[];let root;
+ const {useKeyboard}=compile('components/layout/useKeyboard.ts',{'react-native':{Platform:{OS:'ios'},Dimensions:{get:()=>({height:844})},
+  Keyboard:{addListener:(name,run)=>{(listeners[name]??=new Set()).add(run);return{remove(){listeners[name].delete(run);}};}},
+  LayoutAnimation:{Types:{spring:'spring'},configureNext:config=>animations.push(config)}}});
+ const seen={};
+ const Reader=({name})=>{seen[name]=useKeyboard();return null;};
+ const Screen=()=>{React.useLayoutEffect(()=>{commits.push({...seen});});const {visible}=useKeyboard();return React.createElement(React.Fragment,null,React.createElement(Reader,{name:'frame'}),String(visible));};
+ const send=(name,screenY,duration=250)=>act(async()=>{for(const run of listeners[name])run({duration,endCoordinates:{screenY,height:844-screenY}});});
+ await act(async()=>{root=create(React.createElement(Screen));});commits.length=0;
+ try{
+  await send('keyboardWillShow',508);
+  assert.equal(seen.frame.covered,336);assert.equal(root.toJSON(),'true');
+  assert.equal(commits.length,1,'The frame, the chat box and the dock move together');
+  assert(animations.length>0&&animations.every(({duration,update})=>duration>250&&update.type==='spring'));
+  const before=animations.length;await send('keyboardWillShow',508);assert.equal(animations.length,before,'The same keyboard again moves nothing');
+  await send('keyboardWillShow',463);assert.equal(seen.frame.covered,381,'A taller keyboard');
+  const still=animations.length;await send('keyboardWillHide',844,0);assert.equal(animations.length,still,'A cut stays a cut');
+  assert.equal(seen.frame.visible,false);assert.equal(seen.frame.covered,undefined);
+ }finally{await act(async()=>root.unmount());}
+ assert.equal(listeners.keyboardWillShow.size+listeners.keyboardWillHide.size,0);
+});
+
 test('typing loops pause in hidden tabs and never hold native list-render interactions',async()=>{
  const loops=[],timings=[];let onReduce,root;
  class Value{setValue(){}interpolate(){return 0;}}
  const {TypingIndicator}=compile('features/assistant/TypingIndicator.tsx',{
-  'react-native':{View:'View',Text:'Text',Platform:{OS:'ios'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:(_,fn)=>{onReduce=fn;return{remove(){}};}},
-   Animated:{Value,View:'AnimatedView',timing:(_,config)=>{timings.push(config);return{};},delay:()=>({}),sequence:()=>({}),loop:()=>{const loop={active:false,start(){this.active=true;},stop(){this.active=false;}};loops.push(loop);return loop;}},Easing:{inOut:v=>v,quad:v=>v}},
-  '../../components/ui/BrandLogo':{BrandLogo:'Logo'},'../../theme/ThemeProvider':{useTheme:()=>({ui:{},IOS:{secondary:'#666'},isDark:false})},'../../i18n/LanguageProvider':{useI18n},
+  'react-native':{View:'View',Text:'Text',Image:'Image',Platform:{OS:'ios'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:(_,fn)=>{onReduce=fn;return{remove(){}};}},
+   Animated:{Value,View:'AnimatedView',timing:(_,config)=>{timings.push(config);return{};},delay:()=>({}),sequence:()=>({}),loop:()=>{const loop={active:false,start(){this.active=true;},stop(){this.active=false;}};loops.push(loop);return loop;}},Easing:{inOut:v=>v,quad:v=>v,sin:v=>v}},
+  '../../components/ui/BrandLogo':{BrandLogo:'Logo'},'../../components/layout/navItems':{ASSISTANT_LOGO:1},'../../theme/ThemeProvider':{useTheme:()=>({ui:{},IOS:{secondary:'#666'},isDark:false})},'../../i18n/LanguageProvider':{useI18n},
  });
  const render=active=>React.createElement(TypingIndicator,{active});
  await act(async()=>{root=create(render(true));});
  try{
-  assert.equal(loops.filter(l=>l.active).length,3);assert(timings.every(t=>t.isInteraction===false&&t.useNativeDriver===true));
+  assert.equal(loops.filter(l=>l.active).length,4,'Three dots and the emblem');assert(timings.every(t=>t.isInteraction===false&&t.useNativeDriver===true));
   await act(async()=>root.update(render(false)));assert.equal(loops.filter(l=>l.active).length,0);
-  await act(async()=>root.update(render(true)));assert.equal(loops.filter(l=>l.active).length,3);
+  await act(async()=>root.update(render(true)));assert.equal(loops.filter(l=>l.active).length,4);
   await act(async()=>onReduce(true));assert.equal(loops.filter(l=>l.active).length,0);
  }finally{await act(async()=>root.unmount());}
  assert.equal(loops.filter(l=>l.active).length,0);

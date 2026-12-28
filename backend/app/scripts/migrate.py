@@ -66,6 +66,15 @@ def migrate(database_url: str, *, check_only=False, config: Config | None = None
     return {'current': current, 'head': heads[0], 'pending': set(current) != set(heads)}
 
 
+def update_existing(database_url: str) -> bool:
+    """Bring a database already in use up to the running code. Creating one stays a deliberate step."""
+    state = migrate(database_url, check_only=True)
+    if not (state['current'] and state['pending']):
+        return False
+    migrate(database_url)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Validate without migrating or changing data')

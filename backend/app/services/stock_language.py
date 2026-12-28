@@ -2,6 +2,7 @@
 
 They need no translation call, so they also work when no AI provider is reachable.
 """
+from app.ai.chinese import written
 
 
 def _money(value):
@@ -87,4 +88,7 @@ def _chinese(tool, facts):
 
 def stock_answer(tool, facts, language):
     """The answer, or None for tools and facts that have no fixed wording."""
-    return (_english if language == 'en' else _chinese)(tool, facts)
+    if language == 'en':
+        return _english(tool, facts)
+    names = [item.get(key) for item in (facts, *(facts.get('items') or ())) for key in ('product_name', 'name', 'variant_title')]
+    return written(language, _chinese(tool, facts), keep=names)

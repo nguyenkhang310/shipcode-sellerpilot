@@ -157,7 +157,8 @@ def test_daily_plan_answers_in_three_languages_without_a_model(ledger):
     for language, message, words in (
             ('vi', 'Việc cần làm hôm nay', ['đã hết', 'Duyệt đơn chờ xác nhận', '1–2 sao', '#1', 'chưa thay đổi đơn nào']),
             ('en', 'What should I do today?', ['is sold out', 'Confirm pending orders', '1–2 star', '#1', 'haven’t changed any orders']),
-            ('zh', '今天要做什么？', ['已售罄', '确认待处理订单', '1–2 星', '#1', '没有改动任何订单'])):
+            ('zh', '今天要做什么？', ['已售罄', '确认待处理订单', '1–2 星', '#1', '没有改动任何订单']),
+            ('hk', '今日要做啲乜？', ['已售罄', '確認待處理訂單', '1–2 星', '#1', '沒有改動任何訂單'])):
         data = client.post('/api/v1/chat', json={'message': message, 'language': language}).json()['data']
         assert data['tool'] == 'prepare_daily_plan'
         assert all(word in data['answer'] for word in words), data['answer']

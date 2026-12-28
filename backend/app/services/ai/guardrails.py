@@ -11,6 +11,8 @@ from unicodedata import normalize
 
 from pydantic import BaseModel
 
+from app.ai.chinese import written
+
 # Signatures for prompt injection & instruction overrides. Each needs an order
 # aimed at the assistant's own instructions: sellers often write "đừng quên đọc
 # hướng dẫn sử dụng" or "bỏ qua đơn đã hủy", and that text must reach the model.
@@ -60,7 +62,7 @@ _REFUSAL = {'vi': 'Mình không làm theo yêu cầu đó được. Bạn hỏi 
 
 
 def refusal(language='vi'):
-    return _REFUSAL[language]
+    return written(language, _REFUSAL['zh' if language == 'hk' else language])
 
 
 def refused_instruction(message):

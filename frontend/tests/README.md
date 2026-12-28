@@ -11,10 +11,10 @@ npm run build
 npm run build:ios
 ```
 
-`i18n.cjs` (nằm trong `test:api`) đối chiếu hai bộ dịch tiếng Anh và tiếng Trung: cùng
+`i18n.cjs` (nằm trong `test:api`) đối chiếu ba bộ dịch tiếng Anh, tiếng Trung giản thể và phồn thể: cùng
 danh sách câu, cùng chỗ điền giá trị, không sót tiếng Việt, mọi câu app hiển thị đều có bản
 dịch, và định dạng tiền/ngày theo từng ngôn ngữ. Câu tiếng Việt trong mã nguồn là câu gốc;
-thêm câu mới thì thêm bản dịch vào `src/i18n/en.ts` và `src/i18n/zh.ts`.
+thêm câu mới thì thêm bản dịch vào `src/i18n/en.ts`, `src/i18n/zh.ts` và `src/i18n/hk.ts`.
 `live-voice.cjs` kiểm tra nhận giọng, phát câu trả lời, ngắt lời, ngôn ngữ Live và vị trí
 vùng sáng so với Dynamic Island/tai thỏ.
 `push-notifications.cjs` (cũng trong `test:api`) kiểm tra phần thông báo đẩy trên điện thoại
@@ -71,7 +71,7 @@ Nếu Playwright không nằm trong dependency cục bộ, đặt `PLAYWRIGHT_MO
 
 - `app-audit`: năm tab ở 320/375/430 px, ảnh sản phẩm, tìm kiếm, đơn, input co giãn, keyboard viewport, biểu đồ rỗng, lỗi đồng bộ và giao diện tối.
 - `dashboard-periods`: đổi Hôm nay/7/30 ngày khi API chậm, bấm liên tục, phản hồi về trễ, cache 60 giây, khung không co giật, đồng bộ lỗi và phản hồi sai kỳ.
-- `daily-plan`: thứ tự việc cần làm, xem trước và chọn đơn, không ghi trước khi xác nhận, thử lại đúng mã yêu cầu khi mất phản hồi, đơn vừa bị sửa, bấm hai lần liên tiếp, máy chủ cũ chưa có kế hoạch, ba ngôn ngữ ở 320–1280px. API bị chặn hoàn toàn bằng fixture.
+- `daily-plan`: thứ tự việc cần làm, xem trước và chọn đơn, không ghi trước khi xác nhận, thử lại đúng mã yêu cầu khi mất phản hồi, đơn vừa bị sửa, bấm hai lần liên tiếp, bốn thẻ gợi ý ở màn chat, máy chủ cũ chưa có kế hoạch, bốn ngôn ngữ ở 320–1280px. API bị chặn hoàn toàn bằng fixture.
 - `dock-themes`: 16 lần đổi sáng/tối ở 320/390/430/520px; kiểm tra material, viền, backdrop, vùng chạm 44px, logo nhô lên, thanh chọn khi bấm nhanh, bản nháp chat và bàn phím. Kiểm tra thêm thẻ sản phẩm/đơn dài và nút cuối tab Shop với màn hình cao 640px ở cả hai theme. API bị chặn hoàn toàn bằng fixture, không cần 8123.
 - `management-editing`: chọn ngày, chuyển nhanh trước/sau, phản hồi muộn, lỗi ngày và phục hồi; lịch ở 320/390/520px; form sửa tên/mô tả/giá/tồn, nhập tiền có phân cách, tồn 0, review, retry cùng UUID sau khi server đã lưu, bỏ thay đổi và 409. Xác minh `/qa/identity` trước khi chạy và chỉ ghi shop tạm tại 8123. Chạy **sau app-audit**; chạy lại cần khởi động lại đúng server QA để có dữ liệu gốc.
 - `order-tracking`: thao tác đơn QA #10 ngay trong app, review trước khi ghi, chọn hãng, vận đơn, sao chép mã, timeline, cập nhật trạng thái từ phiên khác, giữ bản đang nhập và xử lý 409; không mở tab web. Có ảnh 320/390/520px, dark và reduced motion. Cần API QA sạch; có thể chạy sau `order-editor` (bài đó dùng đơn #5), nhưng không chạy hai bài đồng thời.
@@ -83,7 +83,7 @@ Nếu Playwright không nằm trong dependency cục bộ, đặt `PLAYWRIGHT_MO
 - `chat-motion`: chuyển tab hiện nội dung đầy đủ ngay, không fade/trượt cả trang; chỉ một tab tương tác, giữ vị trí cuộn sản phẩm, không tải lại danh mục vừa xem và vẫn làm mới sau đồng bộ thủ công. Kiểm tra bản nháp, mở/đóng lịch sử, input 55 dòng và Giảm chuyển động. Chặn toàn bộ API bằng fixture; không cần 8123.
 - `chat-product-sync`: soạn, thêm ảnh, đăng và đổi giá sản phẩm qua chat; mất phản hồi khi đăng rồi thử lại không tạo sản phẩm trùng; danh sách sản phẩm tự cập nhật. Ghi vào shop tạm nên cần server QA vừa khởi động.
 - `keyboard`: mở bàn phím giả lập ở sáu cỡ điện thoại (320×568 đến 430×932, có cả trường hợp iOS đẩy trang lên), chạm từng ô của màn đăng nhập, chat, tìm kiếm, sửa sản phẩm và sửa đơn. Ô đang nhập và nút gửi/lưu phải nằm trên bàn phím, không bị thanh dưới hay phần tử khác đè lên. Chỉ nhập thử, không lưu.
-- `notifications`: thẻ báo ở mọi tab, chuông và số chưa đọc, mở đúng màn từ thông báo, bật/tắt trong Shop, mất kết nối, máy chủ cũ chưa có thông báo, ba ngôn ngữ và sáng/tối. API bị chặn hoàn toàn bằng fixture.
+- `notifications`: thẻ báo ở mọi tab, chuông và số chưa đọc, mở đúng màn từ thông báo, bật/tắt trong Shop, mất kết nối, máy chủ cũ chưa có thông báo, các ngôn ngữ và sáng/tối. API bị chặn hoàn toàn bằng fixture.
 - `chat-reports`: gọi API QA thật để đối chiếu biểu đồ với facts, chạm chọn mốc,
   mở/thu bảng, tồn kho và kỳ không phát sinh. Kiểm tra sáng/tối ở 320/390/520px.
   Cần server QA 8123 và web 5174 ở trên; có thể đổi bằng `QA_APP_URL`.

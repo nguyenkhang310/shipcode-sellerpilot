@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { setAudioModeAsync } from 'expo-audio';
 
 let audioWork = Promise.resolve();
 let releaseUntil = 0;
@@ -8,6 +9,15 @@ export function runNativeAudioWork(work: () => Promise<void>) {
   audioWork = next.catch(() => {});
   return next;
 }
+
+/**
+ * The loudspeaker at full level. The Live microphone runs in iOS's measurement mode, which plays far
+ * more quietly and stays on after the mic stops. expo-audio only returns to the normal mode when other
+ * apps' sound is not mixed in, so `doNotMix` is what makes the assistant loud.
+ */
+export const openLoudspeaker = () => setAudioModeAsync({
+  allowsRecording: false, playsInSilentMode: true, shouldRouteThroughEarpiece: false, interruptionMode: 'doNotMix',
+});
 
 export function noteNativeAudioRelease() {
   if (Platform.OS === 'ios') releaseUntil = Date.now() + 180;

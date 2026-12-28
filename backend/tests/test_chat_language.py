@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from app.ai.chinese import traditional
 from app.ai.contracts import AIProviderError
 from app.models.agent_run import AgentRun
 from app.schemas.chat import ChatRequest
@@ -52,6 +53,8 @@ def ask(client, message, language=None, conversation=None, **extra):
     ('en', 'How many orders did the shop get today, and what is the order value?', 'Today'),
     ('zh', '今天店铺有多少订单，订单金额是多少？', '今天'),
     ('zh', '昨天卖了多少钱？', '昨天'),
+    ('hk', '尋日賣咗幾多錢？', '昨天'),
+    ('hk', '今天店鋪有多少訂單，訂單金額是多少？', '今天'),
     ('en', 'How much did we sell yesterday?', 'Yesterday'),
 ])
 def test_sales_questions_are_answered_in_their_language_without_an_ai_call(client, language, message, opening):
@@ -68,6 +71,7 @@ def test_sales_questions_are_answered_in_their_language_without_an_ai_call(clien
 @pytest.mark.parametrize('language,message,opening', [
     ('en', 'Which products are running low?', '**2 SKUs** have **5 or fewer** left.'),
     ('zh', '哪些商品快没货了？', '有 **2 个 SKU** 库存在 **5 件**及以下。'),
+    ('hk', '邊啲商品就快冇貨？', '有 **2 個 SKU** 庫存在 **5 件**及以下。'),
 ])
 def test_stock_questions_need_no_ai_call_and_keep_every_figure(client, language, message, opening):
     plain = ask(client, 'Những sản phẩm nào sắp hết hàng?')
@@ -145,7 +149,7 @@ def test_browser_chat_answers_in_the_sellers_language_and_leaves_listing_drafts_
 
 def test_vietnamese_messages_and_older_clients_are_unchanged(client):
     provider = client.app.state.ai_provider = Translator()
-    for language in (None, 'vi', 'en', 'zh'):
+    for language in (None, 'vi', 'en', 'zh', 'hk'):
         data = ask(client, 'Hôm nay shop có bao nhiêu đơn?', language)
         assert 'language' not in data['facts'] and 'đơn' in data['answer']
     assert provider.calls == []
@@ -165,7 +169,7 @@ FOUND = {'items': [{'sku': 'A-1', 'name': 'Giày · Đen', 'price_vnd': 1250000,
 ])
 def test_fixed_stock_wording_states_the_same_figures_as_the_vietnamese_answer(tool, facts):
     vietnamese = read_reply({'tool': tool, 'facts': facts}, today=date(2026, 12, 28), preferences={})
-    for language in ('en', 'zh'):
+    for language in ('en', 'zh', 'hk'):
         answer = stock_answer(tool, facts, language)
         assert answer and not lost_facts(vietnamese, answer), (answer, lost_facts(vietnamese, answer))
 
@@ -173,6 +177,7 @@ def test_fixed_stock_wording_states_the_same_figures_as_the_vietnamese_answer(to
 @pytest.mark.parametrize('source,translated,faithful', [
     ('Shop có 12 đơn, 3.600.000đ, tăng 11,1%.', 'The shop has 12 orders worth 3,600,000₫, up 11.1%.', True),
     ('Giá 5 triệu, nhập 120k.', '售价 5000000，进价 12万。', True),
+    ('Giá 5 triệu, nhập 120k.', '售價 5百萬，進價 12萬。', True),
     ('Có một đơn cần xử lý.', 'There is 1 order to process.', True),
     ('SKU SEED-PHONE còn 8 cái.', 'The phone has 8 left.', False),
     ('Lời 45.000đ mỗi đơn.', 'You earn 54,000₫ per order.', False),
@@ -190,13 +195,17 @@ def test_numbers_are_written_for_the_reader():
 @pytest.mark.parametrize('text,language', [
     ('ban duoc bao nhieu don hom nay', 'vi'), ('show do the thao', 'vi'), ('ao the thao co may size', 'vi'),
     ('SEED-LAPTOP', 'vi'), ('ok', 'vi'), ('Find order 12 please', 'en'), ('What do I do next?', 'en'), ('查一下订单', 'zh'),
+    ('幫我睇下訂單', 'hk'), ('查一下訂單', 'hk'),
+    ('这个品牌很著名', 'zh'),
 ])
 def test_unaccented_vietnamese_is_not_read_as_english(text, language):
     assert spoken_language(text, None, 'vi') == language
 
 
 def test_suggested_questions_are_known_in_every_language():
+    for hong_kong in ('哪些商品快沒貨了？', '邊啲商品快賣晒？'):
+        assert known_question(hong_kong, 'hk') == known_question('哪些商品快没货了？', 'zh')
     for english, chinese in (('Which products are running low?', '哪些商品快没货了？'),
                              ('What products does the shop have?', '店铺现在有哪些商品？'),
                              ('How many orders did the shop get today, and what is the order value?', '今天店铺有多少订单，订单金额是多少？')):
-        assert known_question(english, 'en') == known_question(chinese, 'zh') is not None
+        assert known_question(english, 'en') == known_question(chinese, 'zh') == known_question(traditional(chinese), 'hk') is not None

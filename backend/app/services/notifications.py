@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.ai.chinese import traditional
 from app.integrations.management import _columns, _scope
 from app.integrations.ute_mall import ShopDatabaseError
 from app.models.auth import LoginAttempt, SellerSession
@@ -164,6 +165,8 @@ def remove_device(session, record, token):
 
 def push_text(kind, payload, language):
     """Lock screens are public: say what to do, never who bought or what they paid."""
+    if language == 'hk':
+        return tuple(traditional(line) for line in push_text(kind, payload, 'zh'))
     count = payload['count']
     if kind == 'orders':
         return {'vi': (f'{count} đơn mới chờ xác nhận', 'Mở SellerPilot để xem và xác nhận.'),

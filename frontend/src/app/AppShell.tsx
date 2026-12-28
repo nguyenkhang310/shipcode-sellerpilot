@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { STORE_URL } from '../api/client';
 import { useManagement } from '../features/dashboard/useManagement';
 import { initialTab } from './navigation';
-import { TopBar } from '../components/layout/TopBar';
+import { HEADER_HEIGHT, TopBar } from '../components/layout/TopBar';
 import { BottomNav, MainTab } from '../components/layout/BottomNav';
 import { SideNav } from '../components/layout/SideNav';
 import { KeyboardFrame } from '../components/layout/KeyboardFrame';
@@ -16,13 +16,12 @@ import { useI18n } from '../i18n/LanguageProvider';
 import { DashboardScreen, ManagementRoute } from '../features/dashboard/DashboardScreen';
 import { ManagementSheet } from '../features/dashboard/ManagementSheet';
 import { AssistantChat, AssistantHandle } from '../features/assistant/AssistantChat';
-import { LiveStage } from '../features/assistant/live/LiveStage';
-import { useTheme } from '../theme/ThemeProvider';
+import { PaperTheme, usePaperTheme, useTheme } from '../theme/ThemeProvider';
 import { inExtension, extensionCall } from '../integrations/extension';
 import { ExtensionBar } from '../integrations/ExtensionBar';
 import { useReducedMotion } from '../components/layout/useReducedMotion';
 import type { ShopNotification } from '../api/types';
-import { useLiveStageOpen } from '../features/assistant/live/stage';
+import { useLiveOpen } from '../features/assistant/live/liveOpen';
 import { notificationText, openNotification, type NotificationKind } from '../features/notifications/content';
 import { NotificationBanner } from '../features/notifications/NotificationBanner';
 import { listenSystem, showSystem } from '../features/notifications/system';
@@ -52,7 +51,7 @@ export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; on
   const { data, days, selectedDate, onDate, loading, refreshing, error, onDays, refresh, pullRefresh } = useManagement(tab === 'home');
   const [shopRevision, setShopRevision] = useState(0);
   const [news, setNews] = useState<ShopNotification | null>(null);
-  const live = useLiveStageOpen();
+  const live = useLiveOpen();
   const { items: notifications, unread, tasks: latestTasks, refresh: checkNotifications, markRead } = useNotifications(fresh => {
     setNews(fresh[0] ?? null);
     for (const item of fresh) { const { title, body } = notificationText(item, i18n); showSystem(item.kind, title, body); }
@@ -89,24 +88,27 @@ export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; on
   useEffect(() => { void systemAlerts.restore(language); }, [language]);
   useEffect(() => listenSystem(openNews, () => void checkNotifications()), [openNews, checkNotifications]);
   const newProduct = useCallback(() => ask('Đăng sản phẩm mới lên shop, giúp mình soạn tiêu đề và mô tả.'), [ask]);
+  const chatting = tab === 'assistant';
+  const page = usePaperTheme(chatting).IOS.bg;
+  // On phones the conversation runs under a floating header, up to the top edge.
+  const floating = chatting && !wide && !inExtension();
   // Keep the avoiding view at screen origin. The safe area belongs INSIDE it;
   // otherwise frame.y already includes the top inset and an offset counts it twice.
   return <View style={ui.outer}><View style={[ui.app, wide && ui.appWide]}>
     <StatusBar style={darkMode ? 'light' : 'dark'} />
     {wide ? <SideNav tab={tab} onTab={switchTab} onProfile={openProfile} /> : null}
-    <KeyboardFrame style={{ flex: 1 }}><View style={{ flex: 1, paddingTop: insets.top }}>
-      <TopBar tab={tab} unread={unread} hasTasks={Object.values(tasks ?? {}).some(value => value > 0)} onProfile={openProfile}
+    <KeyboardFrame style={{ flex: 1, backgroundColor: page }}><View style={{ flex: 1, paddingTop: floating ? 0 : insets.top }}>
+      <PaperTheme on={chatting}><View pointerEvents="box-none" style={floating && { position: 'absolute', top: insets.top, left: 0, right: 0, zIndex: 10 }}><TopBar tab={tab} floating={floating} unread={unread} hasTasks={Object.values(tasks ?? {}).some(value => value > 0)} onProfile={openProfile}
         onTasks={() => { Keyboard.dismiss(); setNews(null); setRoute({ kind: 'tasks' }); void markRead(); }} onNewProduct={newProduct}
-        onHistory={() => { Keyboard.dismiss(); chat.current?.openHistory(); }} onNewChat={() => { Keyboard.dismiss(); chat.current?.newConversation(); }} />
+        onHistory={() => { Keyboard.dismiss(); chat.current?.openHistory(); }} onNewChat={() => { Keyboard.dismiss(); chat.current?.newConversation(); }} /></View></PaperTheme>
       {inExtension() ? <ExtensionBar /> : null}
       <View style={ui.host}>
         <Scene name="home" active={tab === 'home'}><DashboardTab data={data} loading={loading} refreshing={refreshing} onPullRefresh={pullDashboard} error={error} days={days} selectedDate={selectedDate} onDate={onDate} reduceMotion={reduceMotion} onDays={onDays} onRefresh={refreshShop} onOpen={setRoute} onAsk={ask} onStore={openStore} /></Scene>
-        <Scene name="assistant" active={tab === 'assistant'}><AssistantTab ref={chat} active={tab === 'assistant'} keyboardVisible={keyboardVisible} reduceMotion={reduceMotion} onShopChanged={refreshShop} onToast={showToast} /></Scene>
+        <PaperTheme><Scene name="assistant" active={chatting}><AssistantTab ref={chat} active={chatting} headerSpace={wide || inExtension() ? 0 : insets.top + HEADER_HEIGHT} keyboardVisible={keyboardVisible} reduceMotion={reduceMotion} pendingOrders={tasks?.pending_orders} lowStock={tasks?.low_stock_products} onShopChanged={refreshShop} onToast={showToast} /></Scene></PaperTheme>
         {(['products', 'orders', 'shop'] as const).map(key => <Scene key={key} name={key} active={tab === key}><ManagementTab revision={shopRevision} embedded active={tab === key} route={PANEL_ROUTES[key]!} onClose={keepPanelOpen} onOpen={setRoute} data={key === 'shop' ? data : null} onAsk={ask} onStore={openStore} connectionError={key === 'shop' ? error : ''} refreshing={key === 'shop' && loading} darkMode={darkMode} onDarkMode={onDarkModeChange} onRefresh={refreshShop} /></Scene>)}
       </View>
-      {inExtension() ? null : <LiveStage reduceMotion={reduceMotion} />}
     </View></KeyboardFrame>
-    {!keyboardVisible && !wide ? <BottomNav tab={tab} onTab={switchTab} reduceMotion={reduceMotion} /> : null}
+    {wide ? null : <BottomNav tab={tab} onTab={switchTab} hidden={keyboardVisible} reduceMotion={reduceMotion} />}
     {route ? <ManagementSheet revision={shopRevision} route={route} onClose={() => setRoute(null)} onOpen={setRoute} data={data} tasks={tasks} notifications={notifications} onAsk={ask} onStore={openStore} connectionError={error} refreshing={loading} darkMode={darkMode} onDarkMode={onDarkModeChange} onRefresh={refreshShop} /> : null}
     {news && !live ? <NotificationBanner item={news} reduceMotion={reduceMotion} onOpen={() => openNews(news.kind)} onClose={() => setNews(null)} /> : null}
     {toast ? <View pointerEvents="none" accessibilityLiveRegion="polite" style={ui.toast}><Text style={ui.toastText}>{toast}</Text></View> : null}

@@ -1,4 +1,5 @@
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Toggle } from '../../components/ui/Toggle';
 import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { watchesWhileHidden } from './system';
@@ -12,7 +13,7 @@ const NOTES = {
 } as const;
 
 export function NotificationSettings() {
-  const { ui, IOS, BRAND } = useTheme();
+  const { ui } = useTheme();
   const { t, language } = useI18n();
   const { support, on, busy, failed } = useSystemAlerts();
   if (!support) return null;
@@ -21,7 +22,7 @@ export function NotificationSettings() {
     : 'Báo đơn mới, hàng sắp hết và đánh giá thấp cả khi đã đóng app. Không hiện tên khách hay số tiền.';
   return <View testID="notification-settings" style={ui.listCard}>
     <View style={ui.between}><Text style={[ui.productName, ui.grow]}>{t('Thông báo ngoài app')}</Text>
-      <Switch accessibilityLabel={t('Thông báo ngoài app')} value={on} disabled={busy || support !== 'ready'} onValueChange={value => void systemAlerts.change(value, language)} trackColor={{ true: BRAND.orange, false: IOS.fill }} /></View>
+      <Toggle accessibilityLabel={t('Thông báo ngoài app')} value={on} disabled={busy || support !== 'ready'} onValueChange={value => void systemAlerts.change(value, language)} /></View>
     <Text style={ui.caption}>{t(note)}</Text>
     {failed ? <Text accessibilityRole="alert" style={ui.error}>{t('Chưa đổi được thông báo. Kiểm tra kết nối rồi thử lại.')}</Text> : null}
   </View>;

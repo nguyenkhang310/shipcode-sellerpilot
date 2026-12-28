@@ -5,6 +5,7 @@ import { fromByteArray, toByteArray } from 'base64-js';
 import { ApiError, openSellerLiveSocket } from '../../../api/client';
 import { SystemIcon } from '../../../components/ui/SystemIcon';
 import { Tap } from '../../../components/ui/Tap';
+import { useNarrowLayout } from '../../../components/layout/useLayout';
 import { useTheme } from '../../../theme/ThemeProvider';
 import type { ChatData, ConversationDetail, ProductDraft } from '../../../api/types';
 import { uploadProductImages } from '../../../api/sellerPilot';
@@ -12,13 +13,14 @@ import { createMessageId } from '../../../api/chatRequests';
 import { useI18n } from '../../../i18n/LanguageProvider';
 import { pickProductImages, type PendingImage } from '../productImages';
 import { createLiveAudio } from './audio';
-import type { LiveAudio } from './audioTypes';
 import { playCue, preloadCue } from './cues';
-import { welcomeSource } from './greetings';
-import type { LiveMood } from './LiveLight';
+import { envelopeAt, type LiveAudio } from './audioTypes';
+import { welcomeEnvelope, welcomeSource } from './greetings';
+import { LiveLight, type LiveMood } from './LiveLight';
 import { MicPrefix, MicSignal, VoiceTurn, type MicFrame } from './voiceTurn';
-import { liveStage } from './stage';
+import { setLiveOpen } from './liveOpen';
 import { APPROVAL_PHRASES, type LiveLanguage, type LivePreferences } from './locale';
+import { SpokenCaptions } from './spokenCaptions';
 import { liveMessageKey, upsertCaption, type LiveCaption } from './timeline';
 
 export type { LiveCaption } from './timeline';
@@ -74,6 +76,7 @@ type Session = {
   playing: boolean;
   fallbackTurn: string;
   captions: Map<string, LiveCaption>;
+  replies: SpokenCaptions<ConversationDetail['turns'][number]>;
   closedTurns: Set<string>;
   captionTimer?: ReturnType<typeof setTimeout>;
   muted: boolean;
@@ -137,22 +140,29 @@ function sendPrefix(socket: WebSocket, frames: MicFrame[]) {
   sendPcm(socket, prefix, rate);
 }
 
+const BAR_RADIUS = 34;
+/** The wave has the top of the bar to itself, above the status and the buttons. */
+const BAND = { y: 38, swing: 27, ends: 16 };
+
 export const LiveConversation = forwardRef<LiveConversationHandle, Props>(function LiveConversation({
   visible, conversationId, progress, preferences, onCaptions, onResult, onSaved, onOpen, onExit, onDrain, onShopChanged, reduceMotion,
 }, ref) {
   const { IOS, BRAND, ui } = useTheme();
   const { t, tr, money, count } = useI18n();
+  const narrow = useNarrowLayout();
   const current = useRef<Session | null>(null);
   const interruptedHistory = useRef<string | undefined>(undefined);
   const closing = useRef(false);
   const transitioning = useRef(false);
-  const { level } = liveStage;
+  /** Loudness of whoever is talking, from 0 to 1. */
+  const level = useRef(0);
   const lastVoiceAt = useRef(0);
   const voiceActive = useRef(false);
   const welcome = welcomeSource(preferences);
   const preparedWelcome = useRef<HTMLAudioElement | undefined>(undefined);
   const preparedExit = useRef<HTMLAudioElement | undefined>(undefined);
   const exitCue = useRef<ReturnType<typeof playCue> | null>(null);
+  const welcomeCue = useRef<ReturnType<typeof playCue> | null>(null);
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'reconnecting' | 'live'>('idle');
   const [muted, setMuted] = useState(false);
   const [inputReady, setInputReady] = useState(false);
@@ -184,6 +194,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
     clearTimeout(session.captionTimer);
     session.stopCue?.();
     session.audio?.close();
+    session.replies.close();
     session.socket?.close();
     level.current = 0;
     lastVoiceAt.current = 0;
@@ -198,21 +209,26 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
     preparedExit.current = preloadCue(EXIT_CUE);
   }, []);
 
+  const talking = speaking || greeting;
   useEffect(() => {
-    if (!speaking || reduceMotion) return;
-    const timer = setInterval(() => { level.current = current.current?.audio?.level?.() ?? 0; }, 50);
+    if (!talking || reduceMotion) return;
+    const envelope = welcomeEnvelope(preferences);
+    const timer = setInterval(() => {
+      const loudness = greeting ? envelopeAt(envelope, welcomeCue.current?.position() ?? 0) : current.current?.audio?.level?.() ?? 0;
+      // Lift the softer syllables, so the wave follows every word and not only the stressed ones.
+      level.current = loudness ** .75;
+    }, 33);
     return () => { clearInterval(timer); level.current = 0; };
-  }, [speaking, reduceMotion, level]);
+  }, [talking, greeting, preferences, reduceMotion]);
 
   const working = processing || uploading || phase === 'reconnecting';
-  const mood: LiveMood = speaking || greeting ? 'speaking' : working ? 'thinking'
+  const mood: LiveMood = talking ? 'speaking' : working ? 'thinking'
     : phase !== 'idle' && !muted && !picking && captureReady ? 'listening' : 'resting';
   const onStage = visible && !leaving;
   useEffect(() => {
-    if (onStage) liveStage.show(mood, greeting ? .4 : 0);
-    else liveStage.hide();
-  }, [onStage, mood, greeting]);
-  useEffect(() => liveStage.hide, []);
+    setLiveOpen(onStage);
+    return () => setLiveOpen(false);
+  }, [onStage]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
@@ -298,7 +314,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
     if (!id) return;
     session.closedTurns.add(id);
     session.captions.delete(liveMessageKey(id, 'user'));
-    session.captions.delete(liveMessageKey(id, 'assistant'));
+    if (remove) session.replies.drop(id);
     if (remove) onCaptions(items => items.filter(item => item.turnId !== id));
   }
 
@@ -310,7 +326,16 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
       inputRestarted: false,
       ready: false, captureStarted: false, pendingHistory: false, muted: false, picking: false,
       skipOutput: false, outputOpen: false, manualTurns: false, waiting: false, playing: false, fallbackTurn: createMessageId(),
-      captions: new Map(), closedTurns: new Set() };
+      captions: new Map(), closedTurns: new Set(),
+      replies: new SpokenCaptions({
+        heard: () => session.audio?.heard?.(), playing: () => session.playing,
+        show: caption => onCaptions(items => upsertCaption(items, caption)),
+        save: turn => {
+          const id = turn.response.facts.live_turn_id;
+          if (typeof id === 'string') discardCaptions(session, id, false);
+          onSaved(turn);
+        },
+      }) };
     current.current = session;
     setMuted(false); setInputReady(false); setCaptureReady(false); setSpeaking(false); setUserSpeaking(false); setTurnActive(false); setProcessing(false);
     setNotice(''); setPhase('connecting'); setUploading(false); setGalleryFailed(false); setListing(null); setArchiveReview('');
@@ -394,7 +419,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
         },
       });
       exitCue.current?.stop();
-      const cue = welcome === undefined ? null : playCue(welcome, { timeout: 5500, element: preparedWelcome.current });
+      const cue = welcomeCue.current = welcome === undefined ? null : playCue(welcome, { timeout: 5500, element: preparedWelcome.current });
       session.stopCue = cue?.stop;
       setGreeting(Boolean(cue));
       const welcomeFinished = cue?.done.then(() => {
@@ -424,6 +449,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
           session.waiting = session.ready = session.outputOpen = session.skipOutput = false;
           session.readingReview = false;
           session.audio?.flush();
+          session.replies.end();
           level.current = lastVoiceAt.current = 0;
           voiceActive.current = false;
           setUserSpeaking(false); setTurnActive(false); setProcessing(false); setInputReady(false); setPhase('reconnecting');
@@ -469,7 +495,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
                 if (pcm.length > 2 && pcm.length % 2 === 0) {
                   // Keep the read-back containing the approval phrase out of the mic.
                   session.readingReview ||= event.review;
-                  session.audio?.play(pcm);
+                  session.replies.voice(session.audio?.play(pcm));
                 }
                 break;
               }
@@ -477,6 +503,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
                 session.outputOpen = false;
                 session.skipOutput = false;
                 session.audio?.interrupt();
+                session.replies.cut();
                 break;
               case 'audio_end':
                 if (!event.greeting && !session.skipOutput) session.audio?.flush();
@@ -487,6 +514,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
                 session.audio?.flush();
                 if (event.clear_captions) discardCaptions(session, event.turn_id ?? session.fallbackTurn);
                 else flushCaptions(session);
+                session.replies.end();
                 if (!event.turn_id) session.fallbackTurn = createMessageId();
                 setProcessing(false);
                 if (session.waiting && !session.finish) {
@@ -500,10 +528,12 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
                 interruptedHistory.current = undefined;
                 {
                   const id = event.turn.response.facts.live_turn_id;
-                  if (typeof id === 'string') discardCaptions(session, id, false);
-                  else if (event.turn.response.facts.voice) onCaptions([]);
+                  if (typeof id === 'string') session.replies.save(id, event.turn);
+                  else {
+                    if (event.turn.response.facts.voice) onCaptions([]);
+                    onSaved(event.turn);
+                  }
                 }
-                onSaved(event.turn);
                 break;
               case 'finished':
                 session.pendingHistory = false;
@@ -515,6 +545,10 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
                 if (event.role === 'user') session.pendingHistory = true;
                 const id = event.turn_id ?? session.fallbackTurn;
                 if (session.closedTurns.has(id)) break;
+                if (event.role === 'assistant') {
+                  if (event.text.trim()) session.replies.text(id, event.text.trim());
+                  break;
+                }
                 const key = liveMessageKey(id, event.role);
                 session.captions.set(key, { turnId: id, role: event.role,
                   text: event.text.trim(), final: event.final || event.unclear });
@@ -642,6 +676,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
     session.skipOutput = session.outputOpen;
     session.readingReview = false;
     session.audio?.interrupt();
+    session.replies.cut();
     if (session.muted) toggleMicrophone();
   }
 
@@ -655,6 +690,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
     if (speaking) {
       session.skipOutput = session.outputOpen;
       session.audio?.interrupt();
+      session.replies.cut();
     }
     if (!session.muted) pauseMicrophone(session);
     try {
@@ -709,6 +745,7 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
       session.stopCue?.();
       session.audio?.close();
       session.audio = undefined;
+      session.replies.close();
       onDrain(true);
       session.finish = acknowledged => {
         const recoverId = acknowledged ? undefined : session.pendingHistory ? session.conversationId : interruptedHistory.current;
@@ -758,8 +795,8 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
   function control(icon: React.ComponentProps<typeof SystemIcon>['name'], label: string, action: () => void,
     { disabled = false, tone }: { disabled?: boolean; tone?: 'end' | 'active' } = {}) {
     return <Tap accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={action}
-      style={[styles.control, { backgroundColor: tone === 'end' ? IOS.redSoft : tone === 'active' ? IOS.label : IOS.raised }, disabled && styles.disabled]}>
-      <SystemIcon name={icon} size={21} color={tone === 'end' ? IOS.red : tone === 'active' ? IOS.card : IOS.label} />
+      style={[styles.control, tone === 'end' ? styles.end : tone === 'active' && styles.active, disabled && styles.disabled]}>
+      <SystemIcon name={icon} size={21} color={tone === 'active' ? '#111112' : '#FFFFFF'} />
     </Tap>;
   }
   return <Animated.View testID="live-composer" style={[styles.panel, {
@@ -786,15 +823,23 @@ export const LiveConversation = forwardRef<LiveConversationHandle, Props>(functi
         {listing.status === 'published' ? t('Đã đăng sản phẩm') : listing.status === 'ready' ? t('Nói “{phrase}” để đăng', { phrase: phrases.publish }) : t('Bản nháp')}
       </Text>
     </View> : null}
-    <View style={[styles.controls, ui.float, { backgroundColor: IOS.card }]}>
-      {control('images-outline', t('Thêm ảnh'), () => void selectPhoto(), { disabled: phase !== 'live' || picking || greeting })}
+    <View testID="live-bar" style={styles.bar}>
+      <LiveLight mood={mood} level={level} energy={reduceMotion && talking ? .45 : 0} animate={!reduceMotion} radius={BAR_RADIUS} band={BAND} />
+      {/* The whole bar answers a tap, so interrupting needs no aim. */}
       <Tap accessibilityRole={statusAction ? 'button' : undefined} accessibilityLabel={statusLabel}
-        accessibilityLiveRegion="polite" onPress={statusAction} style={styles.status}>
-        <Text testID="live-status" style={[ui.listTitle, styles.statusText]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{status}</Text>
-        {hint ? <Text style={[ui.caption, styles.hint]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{hint}</Text> : null}
+        accessibilityLiveRegion="polite" onPress={statusAction} style={[styles.status, narrow && styles.statusNarrow]}>
+        <View style={styles.statusLines}>
+          <Text testID="live-status" style={styles.statusText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} maxFontSizeMultiplier={1.2}>{status}</Text>
+          {hint ? <Text style={styles.hint} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} maxFontSizeMultiplier={1.15}>{hint}</Text> : null}
+        </View>
       </Tap>
-      {control(muted ? 'mic-off-outline' : 'mic-outline', muted ? t('Bật mic') : t('Tắt mic'), toggleMicrophone, { disabled: phase === 'idle' || picking, tone: muted ? 'active' : undefined })}
-      {control('call-outline', t('Kết thúc Live'), () => close(), { tone: 'end' })}
+      <View pointerEvents="box-none" style={styles.controls}>
+        {control('images-outline', t('Thêm ảnh'), () => void selectPhoto(), { disabled: phase !== 'live' || picking || greeting })}
+        <View pointerEvents="box-none" style={styles.pair}>
+          {control(muted ? 'mic-off-outline' : 'mic-outline', muted ? t('Bật mic') : t('Tắt mic'), toggleMicrophone, { disabled: phase === 'idle' || picking, tone: muted ? 'active' : undefined })}
+          {control('call-outline', t('Kết thúc Live'), () => close(), { tone: 'end' })}
+        </View>
+      </View>
     </View>
   </Animated.View>;
 });
@@ -803,10 +848,18 @@ const styles = StyleSheet.create({
   panel: { width: '100%', gap: 8 },
   sheet: { borderRadius: 22, paddingHorizontal: 16, paddingVertical: 12, gap: 3 },
   textAction: { minHeight: 44, justifyContent: 'center' },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 7, borderRadius: 34 },
-  control: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  // Dark in both themes, like the glass it is drawn as.
+  bar: { width: '100%', maxWidth: 480, alignSelf: 'center', height: 126, borderRadius: BAR_RADIUS },
+  controls: { position: 'absolute', left: 9, right: 9, bottom: 9, height: 46, flexDirection: 'row', justifyContent: 'space-between' },
+  pair: { flexDirection: 'row', gap: 8 },
+  control: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF1F' },
+  active: { backgroundColor: '#FFFFFF' },
+  end: { backgroundColor: '#E5383B' },
   disabled: { opacity: .4 },
-  status: { flex: 1, minWidth: 0, minHeight: 50, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
-  statusText: { fontSize: 16, lineHeight: 21, textAlign: 'center' },
-  hint: { fontSize: 13, lineHeight: 17, textAlign: 'center' },
+  // Centred under the wave, as wide as the two buttons on the right allow.
+  status: { position: 'absolute', inset: 0, borderRadius: BAR_RADIUS, paddingHorizontal: 114, paddingBottom: 9, justifyContent: 'flex-end' },
+  statusNarrow: { paddingLeft: 62 },
+  statusLines: { height: 46, alignItems: 'center', justifyContent: 'center' },
+  statusText: { color: '#F6F6F8', fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -.2, textAlign: 'center' },
+  hint: { color: '#B4B4BC', fontSize: 13, lineHeight: 17, textAlign: 'center' },
 });

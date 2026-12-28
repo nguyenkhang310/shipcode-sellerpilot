@@ -17,6 +17,7 @@ from app.core.logging import configure_logging
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.session import build_engine
 from app.integrations.ute_mall import UTEMallRepository, ShopDatabaseError
+from app.scripts.migrate import update_existing
 from app.services.chat_requests import ChatRequestManager
 from app.services.browser_connector import BrowserRequests
 from app.services.notifications import ShopWatcher
@@ -29,6 +30,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging()
+        try:
+            # `--reload` picks up new code without running `npm run demo` again.
+            if update_existing(settings.database_url):
+                logger.info('Database updated for this version')
+        except Exception as error:
+            logger.error('Database update failed (%s); run npm run demo again', type(error).__name__)
         engine = build_engine(settings.database_url)
         app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
         app.state.live_sessions = {}

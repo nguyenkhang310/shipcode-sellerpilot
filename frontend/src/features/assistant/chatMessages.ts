@@ -49,6 +49,7 @@ const REPORT_INTRO: Record<AppLanguage, string> = {
   vi: 'Mình đã tổng hợp kết quả bán hàng trong kỳ bạn hỏi.',
   en: 'Here’s how your shop performed during this period.',
   zh: '以下是您所问时段的店铺经营情况。',
+  hk: '以下是你所問時段的店鋪經營情況。',
 };
 
 function reportKey(report: ChatReport) {

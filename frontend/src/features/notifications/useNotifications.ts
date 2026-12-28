@@ -15,7 +15,7 @@ const EMPTY: ShopNotification[] = [];
 export function useNotifications(onNews: (fresh: ShopNotification[]) => void) {
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const { on } = useSystemAlerts();
-  const seen = useRef<number | null>(null), busy = useRef(false), stopped = useRef(false), shown = useRef('');
+  const seen = useRef<number | null>(null), busy = useRef(false), stopped = useRef(false), rest = useRef(0), shown = useRef('');
   const news = useRef(onNews); news.current = onNews;
   const accept = useCallback((data: NotificationFeed) => {
     if (!Array.isArray(data?.items) || typeof data.unread !== 'number') return;
@@ -32,12 +32,19 @@ export function useNotifications(onNews: (fresh: ShopNotification[]) => void) {
     if (busy.current || stopped.current || inExtension()) return;
     busy.current = true;
     try { accept((await getNotifications()).data); }
-    catch (error) { if (error instanceof ApiError && error.status === 404) stopped.current = true; }
+    catch (error) {
+      if (error instanceof ApiError && error.status === 404) stopped.current = true;
+      // A server in trouble is asked once a minute, not every fifteen seconds.
+      else if (error instanceof ApiError && error.status >= 500) rest.current = 3;
+    }
     finally { busy.current = false; }
   }, [accept]);
   useEffect(() => {
     const visible = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
-    const poll = () => { if (visible() || on && watchesWhileHidden) void refresh(); };
+    const poll = () => {
+      if (rest.current > 0) rest.current--;
+      else if (visible() || on && watchesWhileHidden) void refresh();
+    };
     poll();
     const timer = setInterval(poll, POLL_MS);
     const listener = AppState.addEventListener('change', state => { if (state === 'active') poll(); });

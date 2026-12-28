@@ -95,7 +95,8 @@ let browser, page;
   await choose('Hôm nay'); await ready(1);
   await scroll.evaluate(el => { el.scrollTop = 0; });
   await page.getByTestId('sales-chart').click({ position: { x: 160, y: 60 } });
-  assert.match(await page.getByTestId('sales-chart').getAttribute('aria-valuetext'), /đ/);
+  // The prompt shown before a point is picked must not count as a value.
+  await page.waitForFunction(() => /^\d{2}:\d{2}: [\d.]+₫$/.test(document.querySelector('[data-testid="sales-chart"]').getAttribute('aria-valuetext')));
   await choose('30 ngày'); await ready(30);
   assert.equal(await page.getByTestId('sales-chart').getAttribute('aria-valuetext'), 'Chọn mốc để xem giá trị đơn hàng');
   checks.push('Chart point selection does not leak into another period');

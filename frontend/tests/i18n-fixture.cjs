@@ -13,11 +13,11 @@ function load(name) {
   return exports;
 }
 const languages = load('languages'), translate = load('translate');
-const { en } = load('en'), { zh } = load('zh');
+const { en } = load('en'), { zh } = load('zh'), { hk } = load('hk');
 
 function i18n(language = 'vi') {
   const text = (message, values) => translate.translateText(language, message, values);
   return { language, setLanguage() {}, ...translate.createFormatters(language), t: text, tr: text };
 }
 const vietnamese = i18n();
-module.exports = { languages, translate, en, zh, i18n, useI18n: () => vietnamese };
+module.exports = { languages, translate, en, zh, hk, i18n, useI18n: () => vietnamese };

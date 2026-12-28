@@ -5,11 +5,11 @@ import { NativeSymbol } from './NativeSymbol';
 
 // One optical size and stroke weight for navigation and task shortcuts.
 // Functional controls such as close/send retain their platform glyphs.
-export type InterfaceIconName = 'overview' | 'products' | 'assistant' | 'orders' | 'shop' | 'trend' | 'inventory' | 'search' | 'plan';
+export type InterfaceIconName = 'overview' | 'products' | 'assistant' | 'orders' | 'shop' | 'trend' | 'inventory' | 'search' | 'plan' | 'photo' | 'todo';
 const SYMBOLS = {
   overview: 'square.grid.2x2', products: 'cube', assistant: 'bubble.left.and.bubble.right',
   orders: 'doc.text', shop: 'bag', trend: 'chart.xyaxis.line', inventory: 'archivebox',
-  search: 'magnifyingglass', plan: 'calendar',
+  search: 'magnifyingglass', plan: 'calendar', photo: 'camera', todo: 'checklist',
 } as const satisfies Record<InterfaceIconName, SymbolViewProps['name']>;
 export function InterfaceIcon({ name, size = 24, color }: { name: InterfaceIconName; size?: number; color: string }) {
   const drawing = {
@@ -22,6 +22,8 @@ export function InterfaceIcon({ name, size = 24, color }: { name: InterfaceIconN
     inventory: <><Rect x={3.5} y={4} width={17} height={4.5} rx={1} /><Path d="M5 8.5V20h14V8.5M9 12h6" /></>,
     search: <><Path d="M16.5 16.5 21 21" /><Path d="M18.5 10.5a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z" /></>,
     plan: <><Rect x={4} y={5.5} width={16} height={15} rx={2} /><Path d="M8 3v5M16 3v5M4 10.5h16M8 14h3M8 17h6" /></>,
+    photo: <><Path d="M8 6.5 9.5 4h5L16 6.5h3A1.5 1.5 0 0 1 20.5 8v10a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V8A1.5 1.5 0 0 1 5 6.5h3Z" /><Path d="M15.5 12.8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z" /></>,
+    todo: <Path d="m3.5 6.5 1.7 1.7L8.5 5M3.5 16l1.7 1.7 3.3-3.2M12 7h8.5M12 16.5h8.5" />,
   }[name];
   const accessibility = Platform.OS === 'web'
     ? { 'aria-hidden': true as const }

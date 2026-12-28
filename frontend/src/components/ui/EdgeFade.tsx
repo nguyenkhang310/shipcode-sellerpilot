@@ -18,4 +18,18 @@ export function EdgeFade({ edge, size = 22 }: { edge: 'top' | 'bottom'; size?: n
     </Svg>
   </View>;
 }
+/** Lets messages scroll away under the floating header buttons. Solid behind the status bar, clear at the bottom. */
+export function HeaderFade({ height, solid }: { height: number; solid: number }) {
+  const { IOS } = useTheme();
+  const id = 'header' + useId().replace(/[^\w]/g, '');
+  return <View testID="chat-header-fade" pointerEvents="none" accessible={false} aria-hidden style={[s.fade, { top: 0, height, zIndex: 1 }]}>
+    <Svg width="100%" height="100%">
+      <Defs><LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <Stop offset={0} stopColor={IOS.bg} stopOpacity={1} /><Stop offset={Math.min(.9, solid / height)} stopColor={IOS.bg} stopOpacity={.94} />
+        <Stop offset={(1 + Math.min(.9, solid / height)) / 2} stopColor={IOS.bg} stopOpacity={.6} /><Stop offset={1} stopColor={IOS.bg} stopOpacity={0} />
+      </LinearGradient></Defs>
+      <Rect width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
+  </View>;
+}
 const s = StyleSheet.create({ fade: { position: 'absolute', left: 0, right: 0 } });

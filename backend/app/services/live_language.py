@@ -6,26 +6,30 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.ai.chinese import HAN, compact
+from app.ai.chinese import CHINESE, HAN, cantonese, compact, typed_language, written
 from app.ai.money import plain
 
-LANGUAGES = ('vi', 'en', 'zh')
+# 'hk' is traditional Chinese: spoken as Cantonese, and also understood from Taiwanese Mandarin speakers.
+LANGUAGES = ('vi', 'en', 'zh', 'hk')
 # Codes from the Live transcription and voice language tables.
-TRANSCRIPTION_CODES = {'vi': 'vi-VN', 'en': 'en-US', 'zh': 'cmn-Hans-CN'}
-VOICE_CODES = {'vi': 'vi', 'en': 'en-US', 'zh': 'zh-Hans'}
+TRANSCRIPTION_CODES = {'vi': 'vi-VN', 'en': 'en-US', 'zh': 'cmn-Hans-CN', 'hk': 'yue-Hant-HK'}
+# The voices have no Cantonese locale; the session instructions ask for it.
+VOICE_CODES = {'vi': 'vi', 'en': 'en-US', 'zh': 'zh-Hans', 'hk': 'zh-Hant'}
 
 
 class LivePreferences(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    # The language Live starts in. Each spoken turn can use any of the three.
-    language: Literal['vi', 'en', 'zh'] = 'vi'
+    # The language Live starts in. Each spoken turn can use any of them.
+    language: Literal['vi', 'en', 'zh', 'hk'] = 'vi'
     voice: Literal['male', 'female'] | None = None
 
 
+# Warm and lively voices. The recorded welcomes in the app use the same ones.
 GEMINI_VOICES = {
-    'vi': {'male': 'Iapetus', 'female': 'Erinome'},
-    'en': {'male': 'Puck', 'female': 'Kore'},
-    'zh': {'male': 'Iapetus', 'female': 'Erinome'},
+    'vi': {'male': 'Sadachbia', 'female': 'Sulafat'},
+    'en': {'male': 'Puck', 'female': 'Sulafat'},
+    'zh': {'male': 'Sadachbia', 'female': 'Sulafat'},
+    'hk': {'male': 'Sadachbia', 'female': 'Sulafat'},
 }
 LIVE_GREETINGS = {
     'vi': (
@@ -49,6 +53,13 @@ LIVE_GREETINGS = {
         '你好！我准备好了，请说。',
         '很高兴见到你！今天先看看店铺情况吗？',
     ),
+    'hk': (
+        '你好！今日想我幫間舖做啲乜？',
+        '我喺度！間舖今日需要啲咩？',
+        '你好！我哋由邊樣開始先？',
+        '你好！我準備好喇，請講。',
+        '好高興見到你！今日睇下間舖情況先？',
+    ),
 }
 COMMON_TERMS = ('SellerPilot', 'UTech Official', 'Shopee', 'TikTok Shop', 'SKU', 'SPX', 'Viettel Post')
 VIETNAMESE_TERMS = ('năm xị', 'hai củ rưỡi', 'giá bán', 'tồn kho', 'mã vận đơn', 'xác nhận đăng',
@@ -64,7 +75,9 @@ ENGLISH_TERMS = ('order value', 'low stock', 'tracking number', 'confirm publish
 
 CHINESE_TERMS = ('订单', '销售额', '营业额', '库存', '快递单号', '待发货', '已取消', '上架', '下架', '越南盾', '草稿',
                  '确认发布', '确认更新商品', '确认更新订单', '确认删除商品')
-TERMS = {'vi': VIETNAMESE_TERMS, 'en': ENGLISH_TERMS, 'zh': CHINESE_TERMS}
+CANTONESE_TERMS = ('訂單', '張單', '營業額', '庫存', '冇貨', '運單編號', '待出貨', '已取消', '上架', '下架', '越南盾', '草稿',
+                   '確認發佈', '確認更新商品', '確認更新訂單', '確認刪除商品')
+TERMS = {'vi': VIETNAMESE_TERMS, 'en': ENGLISH_TERMS, 'zh': CHINESE_TERMS, 'hk': CANTONESE_TERMS}
 
 
 def primary_first(language):
@@ -72,7 +85,7 @@ def primary_first(language):
 
 
 def transcription_config(language, product_name=None, *, hints=True):
-    """Listen for all three languages in every turn, starting with the seller's own."""
+    """Listen for every language in each turn, starting with the seller's own."""
     order = primary_first(language)
     vocabulary = [*COMMON_TERMS, *(term for item in order for term in TERMS[item])]
     if product_name:
@@ -102,7 +115,11 @@ def spoken_language(text, detected, current):
     words = re.findall(r"[^\W\d_\u3400-\u9fff]+", text)
     han = len(HAN.findall(text))
     if han and han >= len(words) * 1.5:
-        return 'zh'
+        spoken = typed_language(text, 'zh')
+        if isinstance(detected, str) and detected.lower().startswith('yue') and han >= 4:
+            return 'hk'
+        # Recognition can return either script, so only Cantonese wording moves a session between the two.
+        return spoken if current not in CHINESE else 'hk' if cantonese(text) else current
     vietnamese = sum(bool(_VIETNAMESE_LETTER.search(word)) for word in words)
     plain_vietnamese = sum(word in _PLAIN_VIETNAMESE for word in words)
     strong = sum(word in _ENGLISH_WORDS - _AMBIGUOUS_WORDS for word in words)
@@ -113,17 +130,25 @@ def spoken_language(text, detected, current):
     if strong and english >= 2 and english > vietnamese + plain_vietnamese:
         return 'en'
     if len(words) >= 3 and isinstance(detected, str):
-        code = {'cmn': 'zh', 'yue': 'zh'}.get(prefix := detected.lower().split('-')[0], prefix)
+        code = {'cmn': 'hk' if current == 'hk' else 'zh', 'yue': 'hk'}.get(prefix := detected.lower().split('-')[0], prefix)
         if code in LANGUAGES:
             return code
     return current
 
 
 def say(language, vi, en, zh):
-    return {'vi': vi, 'en': en, 'zh': zh}[language]
+    return vi if language == 'vi' else en if language == 'en' else written(language, zh)
+
+
+_CHINESE_GAP = re.compile(r'(?<=[\u3400-\u9fff，。！？、；：]) +(?=[\u3400-\u9fff，。！？、；：?!])')
 
 
 def merge_transcript(previous, text, *, final=False):
+    # Recognition can return Chinese with a space between characters.
+    return _CHINESE_GAP.sub('', _merge(previous, text, final=final))
+
+
+def _merge(previous, text, *, final):
     if not previous:
         return text
     candidate, current = text.strip(), previous.strip()
@@ -191,7 +216,7 @@ def incomplete_shop_phrase(text):
 
 def listing_opening(message):
     if HAN.search(message):
-        return bool(re.fullmatch(r'(?:你好)?(?:我)?(?:想要|想|要|请|帮我|麻烦)*(?:发布|上架|添加|新增|卖)(?:一个|一件|个)?(?:新的|新)?(?:商品|产品|东西)(?:吧|谢谢)?',
+        return bool(re.fullmatch(r'(?:你好)?(?:我)?(?:想要|想|要|请|帮我|麻烦)*(?:发布|上架|添加|新增|卖)(?:一个|一件|个|件)?(?:新的|新)?(?:商品|产品|东西|货)(?:吧|谢谢)?',
                                  compact(message)))
     text = ' '.join(re.sub(r'[^a-z0-9]+', ' ', plain(message)).split())
     return bool(re.fullmatch(
@@ -236,7 +261,8 @@ def copy_choice(message):
 
 
 # A review only runs after the seller says one of these in a later turn. All
-# three languages work in every session because recognition may switch.
+# languages work in every session because recognition may switch. Chinese is
+# compared in simplified characters, which covers Hong Kong and Taiwan too.
 APPROVALS = {
     'publish': {'xac nhan dang', 'xac nhan dang san pham', 'dang di', 'dang luon', 'dong y dang', 'dang san pham di',
                 'confirm publish', 'publish it', 'confirm listing', 'confirm publishing',
@@ -255,6 +281,7 @@ REJECTIONS = {
     'huy yeu cau', 'khong dong y', 'dung cap nhat', 'chua dang', 'dung dang', 'khong xoa', 'dung xoa', 'chua xoa',
     'cancel request', 'do not publish', 'do not update', 'do not remove', 'stop this change',
     '取消请求', '不同意', '不要发布', '先不发布', '不发布', '不要更新', '先不更新', '不更新', '不要删除', '先不删除', '不删除', '不要下架',
+    '先不要发布', '先不要更新', '先不要删除',
 }
 
 
@@ -263,8 +290,9 @@ def spoken_words(value):
     if any(char in value for char in '?？"“”:：「」'):
         return ''
     if HAN.search(value):
-        words = re.sub(r'^(?:好的|好|嗯|对|我)+', '', compact(value))
-        return '' if words.endswith(('吗', '呢')) else re.sub(r'(?:吧|了|啊|谢谢)+$', '', words)
+        words = re.sub(r'^(?:好的|好呀|好|嗯|对|是|我)+', '', compact(value))
+        # A Cantonese 呀 usually asks, so it never confirms.
+        return '' if words.endswith(('吗', '呢', '呀')) else re.sub(r'(?:吧|了|啊|谢谢|麻烦)+$', '', words)
     words = plain(value).lower().replace(',', ' ').strip(' .!…').split()
     if words and words[0] in ('toi', 'minh', 'em', 'i'):
         words = words[1:]

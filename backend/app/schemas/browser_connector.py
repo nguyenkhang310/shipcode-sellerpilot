@@ -145,7 +145,7 @@ class BrowserAssistRequest(BaseModel):
     connection_id: UUID
     mode: Literal['chat', 'listing'] = 'chat'
     message: str = Field(min_length=1, max_length=4000)
-    language: Literal['vi', 'en', 'zh'] | None = None
+    language: Literal['vi', 'en', 'zh', 'hk'] | None = None
     display_text: str | None = Field(default=None, min_length=1, max_length=4000)
     snapshot: BrowserSnapshot
     shop_context: BrowserShopContext | None = None

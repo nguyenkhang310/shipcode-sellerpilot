@@ -672,14 +672,14 @@ export const en = {
   'Trò chuyện Live': 'Start Live',
   'Trợ lý Live': 'Live assistant',
   'Ngôn ngữ trò chuyện': 'Conversation language',
-  'Live hiểu cả ba ngôn ngữ và trả lời theo câu bạn vừa nói. Lựa chọn này dùng khi bắt đầu.':
-    'Live understands all three languages and answers in the one you just spoke. This choice sets how it starts.',
+  'Live hiểu cả bốn ngôn ngữ và trả lời theo câu bạn vừa nói. Lựa chọn này dùng khi bắt đầu.':
+    'Live understands all four languages and answers in the one you just spoke. This choice sets how it starts.',
   'Giọng nói': 'Voice',
   'Nữ': 'Female',
   'Nam': 'Male',
   'Cứ nói như đang trò chuyện. Ví dụ: “Hôm nay shop bán được bao nhiêu?”':
     'Just talk naturally. For example: “How much did the shop sell today?”',
-  'Tiếng Việt, English hay 中文 đều được.': 'Tiếng Việt, English and 中文 all work.',
+  'Tiếng Việt, English, 普通话 hay 廣東話 đều được.': 'Tiếng Việt, English, 普通话 and 廣東話 all work.',
   'Đang mở hội thoại…': 'Opening the conversation…',
   'Đang chào': 'Greeting',
   'Đang nối lại': 'Reconnecting',
@@ -981,4 +981,12 @@ export const en = {
     'This browser doesn’t support notifications here. The app still alerts you while it’s open.',
   'Chưa đổi được thông báo. Kiểm tra kết nối rồi thử lại.':
     'Couldn’t change notifications. Check your connection and try again.',
+  'Hôm nay mình cần làm gì?': 'What do I need to do today?',
+  'Xem đơn nào nên xử lý trước': 'See which to handle first',
+  'Gợi ý mặt hàng cần nhập thêm': 'Get restock suggestions',
+  'Đăng bán từ ảnh': 'Sell from a photo',
+  'Chọn ảnh, mình soạn bài đăng': 'Pick photos, I’ll write the listing',
+  'Kế hoạch 7 ngày tới': 'Plan the next 7 days',
+  'Sản phẩm ưu tiên và ý tưởng TikTok': 'Priority products and TikTok ideas',
+  'Tình hình hôm nay': 'Today at a glance',
 };

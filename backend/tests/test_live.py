@@ -26,7 +26,7 @@ from app.services.advisor import forget_memory
 from app.services.live_actions import LiveActions
 from app.services.live_history import LiveHistory
 from app.services.live_language import (
-    LIVE_GREETINGS, merge_transcript, reads_archive_phrase, spoken_language, spoken_listing_name, spoken_words, unclear_vietnamese,
+    APPROVALS, LIVE_GREETINGS, merge_transcript, reads_archive_phrase, spoken_language, spoken_listing_name, spoken_words, unclear_vietnamese,
 )
 from app.services.live_shop import inspect_shop, strategy_summary
 from app.services.product_drafts import publish_product_draft
@@ -82,7 +82,7 @@ def live_token(client):
     return response.json()['data']['token']
 
 
-@pytest.mark.parametrize('language', ['vi', 'en', 'zh'])
+@pytest.mark.parametrize('language', ['vi', 'en', 'zh', 'hk'])
 def test_live_greeting_plays_once_per_connection_without_saving_a_chat_turn(secured, monkeypatch, language):
     client, _ = secured
     conversation_id = str(uuid4())
@@ -506,6 +506,8 @@ def test_live_reopens_the_microphone_after_a_silent_reply(secured, monkeypatch):
     ('vi', 'sản phẩm', 'Bạn nói lại'),
     ('zh', '我想发布一个新商品。', '你想发布什么商品？'),
     ('zh', '商品。', '请再说一遍'),
+    ('hk', '我想賣件新貨。', '你想發佈什麼商品？'),
+    ('hk', '商品。', '請再說一遍'),
 ])
 def test_live_resolves_a_listing_opening_or_clipped_phrase_without_guessing(secured, monkeypatch, language, phrase, prompt):
     client, _ = secured
@@ -937,8 +939,8 @@ def test_live_english_voice_and_transcription_are_applied_to_the_same_session(se
                           'preferences': {'language': 'en', 'voice': 'female'}})
         assert socket.receive_json()['type'] == 'ready'
         setup = upstream.sent[0]['setup']
-        assert setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'] == 'Kore'
-        assert setup['inputAudioTranscription']['languageCodes'] == ['en-US', 'vi-VN', 'cmn-Hans-CN']
+        assert setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'] == 'Sulafat'
+        assert setup['inputAudioTranscription']['languageCodes'] == ['en-US', 'vi-VN', 'cmn-Hans-CN', 'yue-Hant-HK']
         assert setup['generationConfig']['speechConfig']['languageCode'] == 'en-US'
         assert 'confirm publish' in setup['systemInstruction']['parts'][0]['text']
         socket.send_json({'type': 'finish'})
@@ -1012,8 +1014,8 @@ def test_live_report_uses_the_spoken_inventory_threshold(secured):
 
 
 @pytest.mark.parametrize('language,gender,expected', [
-    ('vi', 'male', 'Iapetus'), ('vi', 'female', 'Erinome'), ('en', 'male', 'Puck'), ('en', 'female', 'Kore'),
-    ('zh', 'male', 'Iapetus'), ('zh', 'female', 'Erinome'),
+    ('vi', 'male', 'Sadachbia'), ('vi', 'female', 'Sulafat'), ('en', 'male', 'Puck'), ('en', 'female', 'Sulafat'),
+    ('zh', 'male', 'Sadachbia'), ('zh', 'female', 'Sulafat'), ('hk', 'male', 'Sadachbia'), ('hk', 'female', 'Sulafat'),
 ])
 def test_live_voice_preferences_reach_gemini_and_idle_finish(secured, monkeypatch, language, gender, expected):
     client, _ = secured
@@ -1096,7 +1098,7 @@ def test_voice_relays_audio_and_saves_a_real_draft(secured, monkeypatch):
     assert {tool['name'] for tool in allowed} == {'prepare_listing', 'inspect_shop', 'prepare_chat_request',
                                                 'prepare_order', 'confirm_action'}
     assert upstream.sent[1]['realtimeInput']['audio']['mimeType'] == 'audio/pcm;rate=16000'
-    assert upstream.sent[0]['setup']['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'] == 'Erinome'
+    assert upstream.sent[0]['setup']['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'] == 'Sulafat'
     replies = upstream.sent[2]['toolResponse']['functionResponses']
     assert [reply['response']['accepted'] for reply in replies] == [False, True, False]
     assert not client.app.state.live_sessions
@@ -1425,7 +1427,7 @@ def test_chat_and_reopened_live_find_a_published_product_beyond_recent_turns(sec
     monkeypatch.setattr(state.settings, 'gemini_api_key', SecretStr('fixture-key'))
     upstream = turn()
     setup = upstream.sent[0]['setup']
-    assert setup['inputAudioTranscription']['languageCodes'] == ['vi-VN', 'en-US', 'cmn-Hans-CN']
+    assert setup['inputAudioTranscription']['languageCodes'] == ['vi-VN', 'en-US', 'cmn-Hans-CN', 'yue-Hant-HK']
     assert name in setup['inputAudioTranscription']['customVocabulary']
     assert sku in setup['systemInstruction']['parts'][0]['text']
     assert setup['contextWindowCompression']['slidingWindow']['targetTokens'] == 8000
@@ -1519,12 +1521,25 @@ def test_live_retains_seller_constraints_after_420_characters_and_stays_within_h
     ('好', None, 'en', 'zh'),
     ('SEED-PHONE', 'en-US', 'zh', 'zh'),
     ('Combien de commandes', 'fr-FR', 'en', 'en'),
+    ('今日賣咗幾多錢？', 'yue-Hant-HK', 'vi', 'hk'),
+    ('今日賣咗幾多錢？', None, 'zh', 'hk'),
+    ('今天賣了多少錢？', 'cmn-Hans-CN', 'hk', 'hk'),
+    ('今天賣了多少錢？', None, 'vi', 'hk'),
+    ('今天店鋪賣了多少錢？', None, 'zh', 'zh'),
+    ('How many orders did we get today?', None, 'hk', 'en'),
+    ('Hôm nay shop bán được bao nhiêu?', None, 'hk', 'vi'),
+    ('SEED-PHONE', 'yue-Hant-HK', 'hk', 'hk'),
 ])
 def test_live_answers_in_the_language_of_each_turn(speech, detected, current, expected):
     assert spoken_language(speech, detected, current) == expected
 
 
 def test_live_joins_chinese_transcripts_without_spaces():
+    text = ''
+    for piece in ('你好，', '今 日 店 鋪', ' 有 咩', ' 要 我 幫 手 呀 ?'):
+        text = merge_transcript(text, piece)
+    assert text == '你好，今日店鋪有咩要我幫手呀?'
+    assert merge_transcript('', '查 SKU SEED-PHONE 的 庫 存', final=True) == '查 SKU SEED-PHONE 的庫存'
     text = ''
     for piece in ('今天', '今天店铺', '卖了', '多少钱'):
         text = merge_transcript(text, piece)
@@ -1535,15 +1550,22 @@ def test_live_joins_chinese_transcripts_without_spaces():
 
 @pytest.mark.parametrize(('speech', 'words'), [
     ('好的，确认发布。', '确认发布'), ('確認發佈吧', '确认发布'), ('我确认删除商品', '确认删除商品'),
+    ('好呀，確認更新訂單。', '确认更新订单'), ('確認刪除商品，唔該', '确认删除商品'), ('唔好發佈', '不要发布'), ('確認發佈嗎？', ''),
     ('确认发布吗？', ''), ('确认发布吗', ''), ('他说“确认发布”', ''), ('Confirm publish, please.', 'confirm publish'),
 ])
 def test_live_reads_whole_chinese_approvals(speech, words):
     assert spoken_words(speech) == words
 
 
+@pytest.mark.parametrize('speech', ['確認發佈呀？', '確認發佈呀', '確認發佈咩', '確認發佈未', '唔確認發佈', '唔係確認發佈', '係咪確認發佈',
+                                    '確認發佈好唔好', '係唔係確認發佈', '等陣先確認發佈'])
+def test_cantonese_questions_and_refusals_never_approve(speech):
+    assert not any(spoken_words(speech) in phrases for phrases in APPROVALS.values())
+
+
 def test_live_requires_the_removal_phrase_in_any_language():
     assert reads_archive_phrase('请说“确认删除商品”。') and reads_archive_phrase('Say “confirm product removal”.')
-    assert reads_archive_phrase('Bạn nói «xác nhận xóa sản phẩm» nhé.')
+    assert reads_archive_phrase('Bạn nói «xác nhận xóa sản phẩm» nhé.') and reads_archive_phrase('請講「確認刪除商品」。')
     assert not reads_archive_phrase('这个商品要下架。')
 
 
@@ -1562,6 +1584,67 @@ def test_live_answers_chinese_sales_questions_from_the_shop_records(secured):
         assert '1个已取消' in ask('今天有多少个已取消的订单？')['answer']
         assert '时间段还没开始' in ask('下周销售额')['answer']
         assert ask('怎么提高销量') is None
+
+
+def test_live_answers_cantonese_and_taiwanese_questions_in_traditional_chinese(secured):
+    client, path = secured
+    state = client.app.state
+    now = datetime.now(UTC).replace(tzinfo=None).isoformat(sep=' ')
+    with sqlite3.connect(path) as db:
+        db.execute('INSERT INTO "order" VALUES(1,1,1000000,?,?)', ('paid', now))
+        db.execute('INSERT INTO "order" VALUES(2,1,500000,?,?)', ('cancelled', now))
+    with state.session_factory() as session:
+        def ask(question):
+            return inspect_shop(session, state.shop_repository, question, question, sales_only=True, language='hk')
+        for question in ('今日賣咗幾多錢？', '今日做咗幾多生意呀', '今天賣了多少錢？'):
+            assert '1,000,000越南盾' in ask(question)['answer'], question
+        for question in ('今日有幾多張單？', '今天有多少訂單'):
+            assert '1個有效訂單' in ask(question)['answer'], question
+        assert '時間段還沒開始' in ask('下個月銷售額')['answer']
+        assert ask('點樣可以賣多啲') is None
+
+
+def test_live_session_in_hong_kong_speaks_cantonese_and_saves_traditional_text(secured, monkeypatch):
+    client, _ = secured
+    upstream = GeminiFixture()
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: upstream)
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': live_token(client), 'turn_protocol': 1,
+                          'preferences': {'language': 'hk', 'voice': 'female'}})
+        assert socket.receive_json()['type'] == 'ready'
+        socket.send_json({'type': 'finish'})
+        assert socket.receive_json()['type'] == 'finished'
+    setup = upstream.sent[0]['setup']
+    assert setup['generationConfig']['speechConfig']['languageCode'] == 'zh-Hant'
+    assert setup['inputAudioTranscription']['languageCodes'][0] == 'yue-Hant-HK'
+    assert '廣東話' in setup['systemInstruction']['parts'][0]['text']
+    history = LiveHistory(client.app.state, live_token(client), uuid4(), 'qa', 'hk')
+    history.transcript('user', '今天店铺有多少订单', final=True)
+    history.transcript('assistant', '今天有三个订单', final=True)
+    assert history.user == '今天店鋪有多少訂單' and history.assistant == '今天有三個訂單'
+
+
+def test_hong_kong_approval_publishes_only_the_reviewed_change(secured):
+    client, path = secured
+    history = LiveHistory(client.app.state, live_token(client), uuid4(), 'qa', 'hk')
+
+    async def send(_):
+        pass
+
+    actions = LiveActions(SimpleNamespace(app=client.app, send_json=send), history)
+
+    async def run():
+        review = await actions.ask_chat('Đổi giá SKU SEED-PHONE thành 500000 đồng')
+        assert '確認更新商品' in review['review'] and '500000' in review['review']
+        actions.pending.armed = True
+        assert not (await actions.decide('確認更新商品嗎？', finished=True))['accepted']
+        assert not (await actions.decide('確認發佈', finished=True))['accepted']
+        assert (await actions.decide('好呀，確認更新商品。', finished=True))['answer'] == '店鋪裏的商品已更新。'
+
+    asyncio.run(run())
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT price FROM product_variant WHERE sku='SEED-PHONE'").fetchone() == (500000,)
 
 
 def test_live_switches_languages_inside_one_session(secured, monkeypatch):
@@ -1603,7 +1686,7 @@ def test_live_switches_languages_inside_one_session(secured, monkeypatch):
     assert [turn['facts']['live_language'] for turn in saved] == ['zh', 'en', 'vi']
     assert '有效订单' in saved[0]['answer'] and 'valid orders' in saved[1]['answer'] and 'đơn' in saved[2]['answer']
     spoken = [packet['realtimeInput']['text'] for packet in upstream.sent if 'text' in packet.get('realtimeInput', {})]
-    assert '普通话' in spoken[0] and 'in English' in spoken[1] and spoken[2].startswith('Nói liền')
+    assert '普通话' in spoken[0] and 'in English' in spoken[1] and spoken[2].startswith('Kể lại')
 
 
 def test_live_retries_without_language_hints_when_the_model_rejects_them(secured, monkeypatch):

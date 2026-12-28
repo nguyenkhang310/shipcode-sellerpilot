@@ -59,8 +59,8 @@ export function LiveVoiceSettings() {
     <View style={{ gap: 7 }}>
       <Text style={ui.fieldLabel}>{t('Ngôn ngữ trò chuyện')}</Text>
       <Segmented label={t('Ngôn ngữ trò chuyện')} value={value.language} disabled={!ready}
-        options={LANGUAGES.map(item => [item.code, item.label] as const)} onChange={language => update({ language })} />
-      <Text style={ui.caption}>{t('Live hiểu cả ba ngôn ngữ và trả lời theo câu bạn vừa nói. Lựa chọn này dùng khi bắt đầu.')}</Text>
+        options={LANGUAGES.map(item => [item.code, item.spoken, item.code === 'vi' ? 'Việt' : undefined] as const)} onChange={language => update({ language })} />
+      <Text style={ui.caption}>{t('Live hiểu cả bốn ngôn ngữ và trả lời theo câu bạn vừa nói. Lựa chọn này dùng khi bắt đầu.')}</Text>
     </View>
     <View style={{ gap: 7 }}>
       <Text style={ui.fieldLabel}>{t('Giọng nói')}</Text>

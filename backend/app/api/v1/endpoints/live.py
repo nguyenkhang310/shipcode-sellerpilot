@@ -72,29 +72,41 @@ Khi người bán muốn làm một việc, giúp họ đi tiếp từ chỗ đa
 Khi có bản xem trước, nói rõ việc sắp làm và đọc cụm xác nhận từ kết quả công cụ. Chờ người bán xác nhận ở lượt sau rồi mới gọi confirm_action. Báo kết quả theo trạng thái công cụ trả về.'''
 
 SESSION_LANGUAGE = {
-    'vi': ('Nói tiếng Việt tự nhiên, xưng tôi và gọi người bán là bạn. '
-           'Giữ giọng điềm đạm, rõ ràng và chuyên nghiệp, với nhịp trò chuyện vừa phải. Nối từ thành cụm tự nhiên, nghỉ ngắn giữa các ý và đọc trọn âm cuối. '
-           'Gặp sự cố, nói ngay bước xử lý bằng giọng bình tĩnh. '
-           'Khi đọc số tiền hoặc thao tác cần duyệt, nhấn chỗ quan trọng và chậm nhẹ. '
+    'vi': ('Nói tiếng Việt như người thật đang ngồi cạnh, xưng mình và gọi người bán là bạn. '
+           'Giọng ấm, tươi, có sức sống, âm lượng đầy và rõ đến hết câu. '
+           'Lên xuống giọng theo ý: nhấn con số và từ quan trọng, lên giọng nhẹ khi hỏi, hạ giọng khi kết câu. '
+           'Đổi nhịp nhanh chậm, ngắt theo cụm ý, đừng đọc đều đều như đọc văn bản. '
+           'Tin vui thì hào hứng hơn một chút. Gặp sự cố hoặc đơn hủy thì bình tĩnh, nói ngay bước xử lý. '
+           'Khi đọc số tiền hoặc thao tác cần duyệt, nói chậm lại cho rõ. Giữ đúng dấu thanh và đọc trọn âm cuối. '
            'Tránh nói lắp, lặp lời chào, hô khẩu hiệu hoặc đọc dấu câu, định dạng và mã kỹ thuật. '
            'Hiểu cách nói giá theo vùng miền, đọc VND là đồng và ngày tháng theo cách nói tiếng Việt.'),
-    'en': ('Speak natural English in a composed, professional tone. Keep a steady pace and pause briefly between ideas. '
+    'en': ('Speak natural English like a friendly colleague sitting beside the seller. Sound warm, lively and full-voiced to the end of each sentence. '
+           'Let your pitch and pace move with the meaning: stress figures and key words, lift your voice on questions, settle it at the end. '
+           'Sound a little brighter for good news and calm for problems. Slow down for amounts and approvals. Never read in a flat, even tone. '
            'The photo button is called Add photos. Use “confirm publish”, “confirm product update”, '
            '“confirm order update”, “confirm draft cancellation”, “confirm product removal” and “confirm memory reset”. '
            'Read VND amounts as Vietnamese dong.'),
-    'zh': ('说自然、口语化的普通话，语气沉稳专业，节奏适中。称呼对方为“你”。'
+    'zh': ('说自然、口语化的普通话，像坐在旁边的同事一样亲切，称呼对方为“你”。'
+           '声音温暖、有精神，音量饱满，一直清楚到句尾。语调随意思起伏：数字和关键词加重，提问时上扬，收尾时放稳。'
+           '节奏有快有慢，不要平平地念稿。好消息说得轻快一些，遇到问题保持冷静；念金额和需要确认的操作时放慢。'
            '添加照片的按钮叫“添加照片”。确认用语是“确认发布”“确认更新商品”“确认更新订单”“确认取消草稿”“确认删除商品”“确认清除记忆”。'
            '金额单位是越南盾，“十五万”就是 150000 盾，“一百二十万”就是 1200000 盾。'),
+    'hk': ('對方講廣東話，你就用地道香港廣東話口語回答，好似坐喺隔籬嘅同事咁親切，稱呼對方做「你」。用香港粵語發音，唔好用普通話讀音。'
+           '對方講國語（台灣或者普通話），就用自然嘅台灣國語回答。'
+           '聲線溫暖有精神，音量飽滿，一路清楚到句尾。語氣跟住意思起伏：數字同重點字加重，問嘢嗰陣升調，收尾放穩。'
+           '節奏有快有慢，唔好平平咁讀稿。好消息講得輕快啲，有問題就保持冷靜；講金額同要確認嘅操作時慢啲。'
+           '加相嘅按鈕叫「加入圖片」。確認用語係「確認發佈」「確認更新商品」「確認更新訂單」「確認取消草稿」「確認刪除商品」「確認清除記憶」。'
+           '金額單位係越南盾，「十五萬」即係 150000 盾，「一百二十萬」即係 1200000 盾。'),
 }
 # Gemini Live can change language between turns. The rules are shared, and the
 # style of each language is always present so a switch does not need a new session.
 LANGUAGE_RULE = (
-    'Người bán có thể nói tiếng Việt, tiếng Anh hoặc tiếng Trung, đổi giữa chừng hoặc trộn từ của nhau. Hiểu cả ba như nhau. '
+    'Người bán có thể nói tiếng Việt, tiếng Anh, tiếng Trung phổ thông hoặc tiếng Quảng Đông, đổi giữa chừng hoặc trộn từ của nhau. Hiểu tất cả như nhau. '
     'Luôn trả lời trọn vẹn bằng ngôn ngữ của câu người bán vừa nói. Câu quá ngắn như «ok» thì giữ ngôn ngữ đang dùng. '
     'Không hỏi họ muốn dùng tiếng nào, không dịch lại câu của họ. Giữ nguyên tên sản phẩm, mã SKU và mã đơn. '
     'Kết quả công cụ có thể bằng tiếng Việt: nói lại bằng ngôn ngữ của người bán, đúng số liệu. '
     'Yêu cầu gửi vào công cụ luôn viết bằng tiếng Việt, giữ đúng tên, số tiền, ngày và mã người bán đã nói.')
-LANGUAGE_LABELS = {'vi': 'Khi nói tiếng Việt', 'en': 'When speaking English', 'zh': '说中文时'}
+LANGUAGE_LABELS = {'vi': 'Khi nói tiếng Việt', 'en': 'When speaking English', 'zh': '说普通话时', 'hk': '講廣東話或者台灣國語時'}
 ORDER_FIELDS = {
     'status': {'type': 'STRING', 'enum': ['paid', 'shipped', 'delivered', 'cancelled']},
     **{field: {'type': 'STRING'} for field in ('shipping_name', 'shipping_phone', 'shipping_address',
@@ -505,7 +517,7 @@ async def forward_microphone(socket, upstream, traffic, actions, *, manual_turns
                 await upstream.send(json.dumps({'realtimeInput': {'text': say(actions.history.language,
                     'Thông báo của ứng dụng: người bán vừa chọn ảnh. Hãy nói lại bằng giọng nói. ',
                     'App notice: the seller just added photos. Tell them this in English. ',
-                    '应用通知：对方刚添加了照片。请用中文告诉对方。') + sanitize_ai_prompt(summary)}}))
+                    '应用通知：对方刚添加了照片。请用对方的语言说出来。') + sanitize_ai_prompt(summary)}}))
             except (ValidationError, ValueError, ProductDraftNotFoundError):
                 await socket.send_json({'type': 'image_rejected', 'message': 'Mình chưa mở được bản nháp chứa ảnh vừa thêm.'})
             continue
@@ -607,15 +619,19 @@ async def request_spoken_answer(upstream, answer, language, *, greeting=False):
     answer = sanitize_ai_prompt(answer)
     if language == 'en':
         direction = ('Say exactly this short greeting with a bright, upbeat conversational tone. Start promptly, keep a brisk natural pace, and avoid drawn-out syllables or long pauses.' if greeting else
-                     'Tell the seller this result in English, in your own conversational voice. Keep the figures and dates.')
+                     'Tell the seller this result in English, in your own warm, lively voice, stressing what matters. Keep the figures and dates.')
         text = f'{direction} Do not use any tools or add anything. {answer}'
     elif language == 'zh':
         direction = ('用轻快亲切的语气原样说出这句问候，马上开口，节奏自然，不要拖长音。' if greeting else
-                     '用自然的普通话把这个结果告诉对方，金额、日期和数量保持准确。')
+                     '用自然的普通话、有起伏的语气把这个结果告诉对方，金额、日期和数量保持准确。')
         text = f'{direction}不要调用工具，也不要补充其他内容。{answer}'
+    elif language == 'hk':
+        direction = ('用香港廣東話、輕快親切嘅語氣照讀呢句問候，即刻開口，節奏自然，唔好拖長音。' if greeting else
+                     '用自然嘅香港廣東話口語、有起伏嘅語氣將呢個結果話畀對方知（對方啱啱講國語就用國語），金額、日期同數量要準確。')
+        text = f'{direction}唔好用任何工具，亦唔好加其他內容。{answer}'
     else:
-        direction = ('Nói đúng lời chào sau với giọng tươi, vui nhẹ như vừa bắt máy. Vào lời ngay, nhịp nhanh gọn tự nhiên, rõ dấu tiếng Việt, không kéo dài âm hoặc nghỉ lâu giữa câu. ' if greeting else
-                     'Nói liền theo cụm ý như đang trao đổi, đọc đủ lời và đúng kỳ, tiền, số lượng. ')
+        direction = ('Nói đúng lời chào sau với giọng tươi, vui nhẹ như vừa bắt máy. Vào lời ngay, nhịp nhanh gọn tự nhiên, rõ dấu tiếng Việt, không kéo dài âm hoặc nghỉ lâu giữa câu.' if greeting else
+                     'Kể lại cho người bán bằng giọng ấm, có nhấn nhá như đang trao đổi, đọc đủ lời và đúng kỳ, tiền, số lượng.')
         text = f'{direction} Không gọi công cụ, không thêm nội dung khác. {answer}'
     await upstream.send(json.dumps({'realtimeInput': {'text': text}}, ensure_ascii=False))
 
@@ -955,7 +971,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 await upstream.send(json.dumps({'realtimeInput': {'text': say(history.language,
                     'Thông báo của ứng dụng: hãy nói lại kết quả đã kiểm chứng bằng giọng nói. ',
                     'App notice: tell the seller this verified result in English. ',
-                    '应用通知：请用中文说出这个已核实的结果。') + answer}}))
+                    '应用通知：请用对方的语言说出这个已核实的结果。') + answer}}))
                 followup_audio = True
             else:
                 followup_audio = unclear

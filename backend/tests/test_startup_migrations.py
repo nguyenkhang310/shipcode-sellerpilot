@@ -3,10 +3,13 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from alembic import command
 from alembic.config import Config
 
-from app.scripts.migrate import MigrationError, migrate
+from app.core.config import Settings
+from app.main import create_app
+from app.scripts.migrate import MigrationError, migrate, update_existing
 
 
 def configuration():
@@ -75,3 +78,28 @@ def test_false_stamp_is_detected_without_recreating_auth_tables(tmp_path):
     with pytest.raises(MigrationError, match='thiếu bảng xác thực'):
         migrate(url)
     assert database.read_bytes() == before
+
+
+def test_reloaded_server_adds_missing_tables_and_keeps_the_data(tmp_path, shop_db_path):
+    """`npm run demo` migrates once; code that reloads later must not serve a database without its tables."""
+    url = 'sqlite:///' + str(tmp_path / 'running.db')
+    config = configuration()
+    config.attributes['database_url'] = url
+    command.upgrade(config, '20261021_12')
+    with sqlite3.connect(tmp_path / 'running.db') as connection:
+        connection.execute("INSERT INTO conversation_state (shop_slug,conversation_id) VALUES ('fixture','keep-this')")
+    app = create_app(Settings(_env_file=None, database_url=url, shop_database_path=shop_db_path))
+    from auth_fixture import authenticated_fixture
+    authenticated_fixture(app)
+    with TestClient(app) as client:
+        assert client.get('/api/v1/notifications').status_code == 200
+    with sqlite3.connect(tmp_path / 'running.db') as connection:
+        assert connection.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '20261228_13'
+        assert connection.execute('SELECT conversation_id FROM conversation_state').fetchone()[0] == 'keep-this'
+    assert update_existing(url) is False
+
+
+def test_starting_the_server_never_creates_or_stamps_a_database(tmp_path):
+    database = tmp_path / 'absent.db'
+    assert update_existing('sqlite:///' + str(database)) is False
+    assert not database.exists()

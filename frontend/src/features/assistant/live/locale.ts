@@ -11,6 +11,7 @@ export const APPROVAL_PHRASES: Record<LiveLanguage, { publish: string; archive: 
   vi: { publish: 'xác nhận đăng', archive: 'xác nhận xóa sản phẩm' },
   en: { publish: 'confirm publish', archive: 'confirm product removal' },
   zh: { publish: '确认发布', archive: '确认删除商品' },
+  hk: { publish: '確認發佈', archive: '確認刪除商品' },
 };
 
 /** Live speaks the app's language until the seller picks another one. That

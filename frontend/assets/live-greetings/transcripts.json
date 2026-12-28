@@ -1,11 +1,14 @@
 {
   "vi": [
-    "Xin chào. Bạn cần tôi hỗ trợ gì cho cửa hàng hôm nay?"
+    "Chào bạn! Hôm nay shop cần mình giúp gì nào?"
   ],
   "en": [
     "Hello. How can I help with your store today?"
   ],
   "zh": [
     "你好！今天想让我帮店铺做什么？"
+  ],
+  "hk": [
+    "你好！今日店舖有咩要我幫手呀？"
   ]
 }

@@ -11,12 +11,12 @@ const inline = (text: string) => text.split(/(\*\*[^*]+\*\*|`[^`\n]+`)/g).map((p
 export const MessageText = memo(function MessageText({ text: source }: { text: string }) {
   // Keep the currency sign on the same line as its amount.
   const text = source.replace(/(\d) (?=₫)/g, '$1\u00A0');
-  const { ui, BRAND, desktop } = useTheme();
-  return <View style={{ gap: desktop ? 8 : 10 }}>{messageBlocks(text).map((block, index) => block.kind === 'item'
+  const { ui, IOS, desktop } = useTheme();
+  return <View style={{ gap: desktop ? 8 : 12 }}>{messageBlocks(text).map((block, index) => block.kind === 'item'
     ? <View key={index} style={{ flexDirection: 'row', gap: 9, paddingLeft: block.depth * 16, marginTop: block.tight ? -4 : 0 }}>
-      <Text style={[ui.markdown, { minWidth: 12, color: BRAND.orangeInk, fontWeight: '600', fontVariant: ['tabular-nums'] }]}>{block.marker}</Text>
+      <Text style={[ui.markdown, { minWidth: 12, color: IOS.secondary, fontVariant: ['tabular-nums'] }]}>{block.marker}</Text>
       <Text selectable style={[ui.markdown, { flex: 1, minWidth: 0 }]}>{inline(block.text)}</Text>
     </View>
     : <Text selectable key={index} accessibilityRole={block.kind === 'heading' ? 'header' : undefined}
-      style={[ui.markdown, block.kind === 'heading' && { fontWeight: '700', letterSpacing: -.2, marginTop: index ? 6 : 0 }]}>{inline(block.text)}</Text>)}</View>;
+      style={[ui.markdown, block.kind === 'heading' && { fontWeight: '700', marginTop: index ? 6 : 0 }]}>{inline(block.text)}</Text>)}</View>;
 });

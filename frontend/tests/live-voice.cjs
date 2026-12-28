@@ -22,7 +22,7 @@ function load(file, stubs = {}) {
 }
 const voice = load('voiceTurn.ts');
 const audioTypes = load('audioTypes.ts');
-const {ReplyVolume, REPLY_SAMPLE_RATE, voiceEnvelope, envelopeAt} = audioTypes;
+const {loudReply, REPLY_SAMPLE_RATE, voiceEnvelope, envelopeAt} = audioTypes;
 const {parseLivePreferences} = load('locale.ts', {'../../../i18n/languages': languages});
 const greetings = load('greetings.ts');
 const {upsertCaption} = load('timeline.ts');
@@ -56,28 +56,24 @@ test('Live restores language and voice independently and tolerates old or corrup
 
 test('Live follows the app language until the seller picks another spoken language', () => {
   assert.deepEqual(parseLivePreferences(null, 'zh'), {language: 'zh', voice: 'female'});
+  assert.deepEqual(parseLivePreferences(null, 'hk'), {language: 'hk', voice: 'female'});
   assert.deepEqual(parseLivePreferences('{', 'en'), {language: 'en', voice: 'female'});
   assert.equal(parseLivePreferences('{"language":"zh","app":"en"}', 'en').language, 'zh');
   assert.equal(parseLivePreferences('{"language":"zh","app":"en"}', 'vi').language, 'vi');
   assert.equal(parseLivePreferences('{"language":"fr","app":"en"}', 'en').language, 'en');
 });
 
-test('the Live light never sits behind the camera on an iPhone or outside a narrow screen', () => {
-  const {screenTop, stageShapes} = load('stageShape.ts');
-  assert.equal(screenTop('ios', 59), 'island');
-  assert.equal(screenTop('ios', 47), 'notch');
-  assert.equal(screenTop('ios', 20), 'plain');
-  assert.equal(screenTop('android', 59), 'plain');
-  for (const [top, inset] of [['island', 59], ['notch', 47], ['plain', 20], ['plain', 0]]) {
-    for (const width of [320, 375, 430, 1280]) {
-      const shapes = stageShapes(top, inset, width);
-      for (const shape of Object.values(shapes)) assert(shape.width <= width - 48 && shape.height > 0);
-      if (top !== 'island') assert(shapes.orb.top >= inset && shapes.thinking.top >= inset);
-    }
+test('the wave follows the recorded greeting from its first word to its last', () => {
+  for (const language of ['vi', 'en', 'zh', 'hk']) for (const voice of ['female', 'male']) {
+    const loudness = greetings.welcomeEnvelope({language, voice});
+    assert.equal(Math.max(...loudness), 1);
+    assert([...loudness].every(value => value >= 0 && value <= 1));
+    const seconds = loudness.length * .05;
+    assert(seconds > 1.5 && seconds < 4, `${language} ${voice}: ${seconds}s`);
+    // Words, a pause between sentences, then words again.
+    assert(envelopeAt(loudness, .1) > .3 && [...loudness].includes(0) && loudness.at(-1) > 0);
+    assert.equal(envelopeAt(loudness, seconds + .1), 0);
   }
-  // The dots leave the middle of the island, which is 126 points wide.
-  const {thinking} = stageShapes('island', 59, 393);
-  assert(Math.abs(thinking.lightX) > 63 && Math.abs(thinking.lightX) < thinking.width / 2);
 });
 
 test('quiet syllables and a mid-sentence pause are sent within one speech turn', () => {
@@ -207,12 +203,26 @@ function nativePlayback() {
     }},
     '../../../api/chatRequests': {createMessageId: () => String(++names)},
     './audioTypes': audioTypes,
-    './nativeAudioSession': {runNativeAudioWork: work => work(), noteNativeAudioRelease() {}, async waitForNativeAudioRelease() {}},
+    './nativeAudioSession': {runNativeAudioWork: work => work(), noteNativeAudioRelease() {}, async waitForNativeAudioRelease() {}, async openLoudspeaker() { events.push('speaker:loud'); }},
   });
   const audio = createLiveAudio({vietnamese: true, microphone() {}, speaking: value => speaking.push(value),
     playbackIssue: () => { issues++; }});
   return {audio, speaking, events, players, files, settle, issues: () => issues};
 }
+
+test('the loudspeaker leaves the quiet mode the Live microphone turns on', async () => {
+  const modes = [];
+  const {openLoudspeaker} = load('nativeAudioSession.ts', {
+    'react-native': {Platform: {OS: 'ios'}}, 'expo-audio': {async setAudioModeAsync(mode) { modes.push(mode); }},
+  });
+  await openLoudspeaker();
+  assert.equal(modes.length, 1);
+  // expo-audio keeps the microphone's measurement mode whenever other sound may be mixed in.
+  assert.equal(modes[0].interruptionMode, 'doNotMix');
+  assert.equal(modes[0].allowsRecording, false);
+  assert.equal(modes[0].playsInSilentMode, true);
+  assert.equal(modes[0].shouldRouteThroughEarpiece, false);
+});
 
 test('native Live plays a short reply in one clip and recovers the mic when the native end flag is absent', async () => {
   const {audio, events, files, players, speaking, settle, issues} = nativePlayback();
@@ -223,13 +233,13 @@ test('native Live plays a short reply in one clip and recovers the mic when the 
     assert.deepEqual(events, ['mic:on']);
     audio.flush();
     await settle();
-    assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:on']);
+    assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:loud', 'speaker:on']);
     assert.equal(files.get(players[0].uri), replyPcm(1200).length);
     assert.equal(players[0].rate, audioTypes.NATIVE_VI_REPLY_RATE);
     assert.equal(players[0].quality, 'high');
     players[0].status({playing: false, currentTime: 1.199});
     await settle();
-    assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:on', 'speaker:off', 'mic:on']);
+    assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:loud', 'speaker:on', 'speaker:off', 'mic:on']);
     assert.deepEqual(speaking, [true, false]);
     assert.equal(files.size, 0);
     assert.equal(issues(), 0);
@@ -273,34 +283,177 @@ test('native Live resumes a stalled clip once and leaves the mic available after
   }
 });
 
-test('a long native reply with a late packet plays once and retains every sample past the old limit', async t => {
+test('a native reply starts at its first phrase, divides only inside pauses and retains every sample', async t => {
   t.mock.timers.enable({apis: ['setTimeout']});
-  const {audio, events, files, players, settle, speaking} = nativePlayback();
+  const {audio, events, files, players, settle, speaking, issues} = nativePlayback();
+  const reply = Buffer.concat([replyPcm(1000, 1600), replyPcm(200), replyPcm(2400, 1500), replyPcm(260), replyPcm(1500, 1600)]);
+  const seconds = clip => files.get(clip.uri) / replyPcm(1000).length;
+  const stream = (from, to) => {
+    for (let at = from; at < to; at += 100) audio.play(reply.subarray(replyPcm(at).length, replyPcm(Math.min(to, at + 100)).length));
+  };
   try {
     await audio.start();
-    audio.play(replyPcm(25_000, 1600));
-    t.mock.timers.tick(4000);
+    stream(0, 1200);
     await settle();
-    assert.equal(players.length, 0, 'a pause in the stream is not the end of the answer');
-    audio.play(replyPcm(24_000, 1500));
+    assert.equal(players.length, 0, 'one short phrase alone could leave the listener waiting for the next');
+    stream(1200, 1500);
+    await settle();
+    assert.equal(players.length, 1, 'speech begins while the rest is still on its way');
+    const first = seconds(players[0]);
+    assert(first > 1 && first < 1.2, `divided at ${first}s, outside the pause`);
+
+    // The next phrase is late: the assistant still has the word and the mic stays off.
+    players[0].status({didJustFinish: true, currentTime: first});
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.deepEqual(speaking, [true]);
+    assert.equal(events.filter(event => event === 'mic:on').length, 1);
+    assert.equal(audio.heard(), undefined);
+
+    stream(1500, 5360);
+    await settle();
+    assert.equal(players.length, 2);
+    const second = first + seconds(players[1]);
+    assert(second > 3.6 && second < 3.86, `divided at ${second}s, outside the pause`);
+    players[1].status({playing: true, currentTime: .5});
+    assert(Math.abs(audio.heard().seconds - first - .5) < .001, 'the moment heard is counted from the start of the reply');
     audio.flush();
+    players[1].status({didJustFinish: true, currentTime: second - first});
     await settle();
-    assert.equal(players.length, 1);
-    assert.equal(files.get(players[0].uri), replyPcm(49_000).length);
-    players[0].status({playing: false, currentTime: 49});
+    assert.equal(players.length, 3);
+    assert(Math.abs(second + seconds(players[2]) - 5.36) < .001);
+    players[2].status({didJustFinish: true, currentTime: 5.36 - second});
     await settle();
     assert.deepEqual(speaking, [true, false]);
     assert.equal(events.at(-1), 'mic:on');
+    assert.equal(files.size, 0);
+    assert.equal(issues(), 0);
   } finally {
     audio.close();
   }
+});
+
+test('a reply is not divided inside a word, and speech without pauses still gets going', () => {
+  const {ReplyTimeline} = audioTypes;
+  const word = new ReplyTimeline();
+  word.add(Buffer.concat([replyPcm(1000, 1500), replyPcm(90), replyPcm(1000, 1500)]));
+  assert.equal(word.divide(0, 0), 0);
+  const breathless = new ReplyTimeline();
+  breathless.add(Buffer.concat([replyPcm(1500, 1500), replyPcm(40, 500), replyPcm(1700, 1500)]));
+  assert(Math.abs(breathless.divide(0, 0) / replyPcm(1000).length - 1.5) < .05, 'the softest moment is the next best place');
+  assert.equal(breathless.divide(0, 2), 0, 'nothing is divided while enough is left to hear');
+  assert(Math.abs(breathless.voice() - 3.24) < .03 && Math.abs(word.voice() - 2) < .05);
+});
+
+function spokenReply() {
+  const {SpokenCaptions} = load('spokenCaptions.ts');
+  const part = new audioTypes.ReplyTimeline();
+  const shown = [], saved = [], state = {seconds: undefined, playing: false};
+  const captions = new SpokenCaptions({
+    heard: () => state.seconds === undefined ? undefined : {reply: part, seconds: state.seconds}, playing: () => state.playing,
+    show: caption => { assert.equal(caption.role, 'assistant'); shown.push(caption.text); }, save: turn => saved.push(turn),
+  });
+  return {captions, part, shown, saved, state};
+}
+
+test('words are written as they are heard, and the saved turn waits for the voice', t => {
+  t.mock.timers.enable({apis: ['setInterval', 'Date']});
+  const {captions, part, shown, saved, state} = spokenReply();
+  const text = 'Hôm nay shop có 12 đơn. Áo thun trắng bán chạy nhất.';
+  // The whole reply is known long before it has been spoken.
+  part.add(Buffer.concat([replyPcm(1500, 1500), replyPcm(1000), replyPcm(1500, 1500)]));
+  part.complete = true;
+  captions.voice(part);
+  captions.text('t1', text);
+  captions.end();
+  assert.deepEqual(shown, [text], 'without sound the text is not held back');
+  shown.length = 0;
+
+  const next = spokenReply();
+  next.part.add(Buffer.concat([replyPcm(1500, 1500), replyPcm(1000), replyPcm(1500, 1500)]));
+  next.captions.voice(next.part);
+  next.captions.text('t1', text);
+  t.mock.timers.tick(300);
+  assert.deepEqual(next.shown, [], 'nothing is written before the voice starts');
+  next.state.playing = true;
+  next.part.complete = true;
+  next.captions.end();
+  next.captions.save('t1', 'turn 1');
+  const at = seconds => { next.state.seconds = seconds; t.mock.timers.tick(60); return next.shown.at(-1); };
+  assert.match(at(.3), /^Hôm nay( shop)?$/);
+  const first = at(1.5);
+  assert.match(first, /^Hôm nay shop có 12 đơn\./);
+  assert(first.length < text.length - 15);
+  assert.equal(at(2.4), first, 'the text waits through a pause');
+  assert(at(3).length > first.length && at(3).length < text.length);
+  assert.deepEqual(next.saved, []);
+  for (const [index, line] of next.shown.entries()) assert(text.startsWith(line) && line.length > (next.shown[index - 1]?.length ?? 0));
+  // The gap between two clips is not the end.
+  next.state.seconds = undefined;
+  t.mock.timers.tick(60);
+  assert.deepEqual(next.saved, []);
+  next.state.playing = false;
+  t.mock.timers.tick(60);
+  assert.equal(next.shown.at(-1), text);
+  assert.deepEqual(next.saved, ['turn 1']);
+  assert.deepEqual(saved, []);
+});
+
+test('cutting the voice leaves the unheard words out until the turn is saved; leaving Live writes everything', t => {
+  t.mock.timers.enable({apis: ['setInterval', 'Date']});
+  const text = 'Hôm nay shop có 12 đơn. Áo thun trắng bán chạy nhất.';
+  const start = () => {
+    const reply = spokenReply();
+    reply.part.add(replyPcm(3000, 1500));
+    reply.captions.voice(reply.part);
+    reply.captions.text('t1', text);
+    reply.state.playing = true;
+    reply.state.seconds = .6;
+    t.mock.timers.tick(60);
+    assert(reply.shown.at(-1).length < text.length);
+    return reply;
+  };
+  const cut = start();
+  cut.captions.cut();
+  cut.state.playing = false;
+  t.mock.timers.tick(6000);
+  assert(cut.shown.at(-1).length < text.length);
+  cut.captions.save('t1', 'turn');
+  assert.deepEqual(cut.saved, ['turn']);
+
+  const left = start();
+  left.captions.save('t1', 'turn');
+  left.captions.close();
+  assert.equal(left.shown.at(-1), text);
+  assert.deepEqual(left.saved, ['turn']);
+  left.captions.text('t2', 'Câu đến sau.');
+  assert.equal(left.shown.at(-1), 'Câu đến sau.');
+
+  // Text whose voice never comes is not kept from the seller.
+  const silent = spokenReply();
+  silent.captions.text('t1', text);
+  t.mock.timers.tick(3900);
+  assert.deepEqual(silent.shown, []);
+  t.mock.timers.tick(300);
+  assert.deepEqual(silent.shown, [text]);
+  silent.captions.close();
+});
+
+test('numbers and Chinese keep pace with the voice', () => {
+  const {spokenText} = load('spokenCaptions.ts');
+  assert.equal(spokenText('Doanh thu 3.600.000 ₫ hôm nay', 3), 'Doanh thu 3.600.000');
+  assert.equal(spokenText('Doanh thu 3.600.000 ₫ hôm nay', 6), 'Doanh thu 3.600.000 ₫');
+  assert.equal(spokenText('今天有 12 个订单，很好。', 2), '今天有');
+  assert.equal(spokenText('今天有 12 个订单，很好。', 8), '今天有 12 个订单，');
+  for (const text of ['Shop bán 19 đơn, tăng 111%.', '今天店铺卖了 12 件。', 'It’s “ready” — 3 items.', '…'])
+    assert.equal(spokenText(text, Infinity), text);
 });
 
 test('native Live keeps the mic off between queued replies and ignores late callbacks after interruption', async () => {
   const {audio, events, files, players, speaking, settle} = nativePlayback();
   try {
     await audio.start();
-    audio.play(replyPcm(3500, 1450));
+    audio.play(replyPcm(2500, 1450));
     audio.flush();
     await settle();
     assert.equal(players.length, 1);
@@ -309,8 +462,8 @@ test('native Live keeps the mic off between queued replies and ignores late call
     await settle();
     const sizes = [...files.values()];
     assert.equal(sizes.length, 2);
-    assert.equal(sizes.reduce((total, bytes) => total + bytes, 0), replyPcm(5500).length);
-    players[0].status({didJustFinish: true, currentTime: 3.5});
+    assert.equal(sizes.reduce((total, bytes) => total + bytes, 0), replyPcm(4500).length);
+    players[0].status({didJustFinish: true, currentTime: 2.5});
     await settle();
     assert.equal(players.length, 2);
     assert.equal(events.filter(event => event === 'mic:on').length, 1);
@@ -325,21 +478,41 @@ test('native Live keeps the mic off between queued replies and ignores late call
   }
 });
 
-test('Live raises quiet speech while holding silence and keeping peaks below clipping', () => {
-  const volume = new ReplyVolume(replyPcm(500, 1802));
-  assert(volume.sample(.055) > .31 && volume.sample(.055) < .35);
-  assert(Math.abs(volume.sample(.055) + volume.sample(-.055)) < .0001);
-  assert.equal(volume.sample(0), 0);
-  assert(Math.abs(volume.sample(1)) < .97);
+// A voice-like tone (220 Hz with an overtone near 3 kHz) that swells and rests like syllables.
+function speechPcm(ms, amplitude) {
+  const pcm = Buffer.alloc(Math.round(24 * ms) * 2);
+  for (let i = 0; i < pcm.length / 2; i++) {
+    const t = i / 24000, syllable = Math.max(0, Math.sin(Math.PI * ((t * 4) % 1.25))) ** .7;
+    pcm.writeInt16LE(Math.round(amplitude * syllable * (.8 * Math.sin(2 * Math.PI * 220 * t) + .2 * Math.sin(2 * Math.PI * 3000 * t))), i * 2);
+  }
+  return pcm;
+}
+const rms = (samples, from = 0, to = samples.length) => Math.sqrt(samples.subarray(from, to).reduce((sum, value) => sum + value * value, 0) / (to - from));
+const largest = samples => samples.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+
+test('Live brings quiet and strong voices to the same full level without clipping', () => {
+  const quiet = loudReply(speechPcm(2000, 4000)), strong = loudReply(speechPcm(2000, 16000));
+  assert(rms(quiet) > .3, `quiet voice only reached ${rms(quiet)}`);
+  assert(Math.abs(20 * Math.log10(rms(quiet) / rms(strong))) < 1);
+  assert(largest(quiet) <= .97 && largest(strong) <= .97);
 });
 
-test('reply gain preserves the difference between neighbouring soft and stressed syllables', () => {
-  const source = Buffer.concat([replyPcm(400, 1400), replyPcm(400, 2500)]);
-  const volume = new ReplyVolume(source);
-  const soft = volume.sample(.043);
-  for (let i = 0; i < 4800; i++) volume.sample(.08);
-  assert.equal(volume.sample(.043), soft);
-  assert(soft > .20 && Math.abs(volume.sample(1)) < .97);
+test('Live leaves silence silent and copes with an empty or tiny reply', () => {
+  assert.equal(largest(loudReply(Buffer.alloc(24000))), 0);
+  assert.equal(loudReply(Buffer.alloc(0)).length, 0);
+  assert.equal(loudReply(Buffer.from([10, 0, 20, 0])).length, 2);
+});
+
+test('the louder reply keeps soft words softer than stressed ones', () => {
+  const samples = loudReply(Buffer.concat([speechPcm(1000, 3000), speechPcm(1000, 7000)]));
+  const soft = rms(samples, 0, 24000), stressed = rms(samples, 24000);
+  assert(soft > .1 && 20 * Math.log10(stressed / soft) > 3, `${soft} against ${stressed}`);
+});
+
+test('two minutes of speech are prepared without holding up the app', () => {
+  const pcm = speechPcm(120_000, 6000), started = performance.now();
+  loudReply(pcm);
+  assert(performance.now() - started < 1500);
 });
 
 test('cancelling a native reply before completion discards its partial audio', async () => {
@@ -409,6 +582,31 @@ test('web plays every reply sample once across delayed packets', t => {
   } finally { audio.close(); }
 });
 
+test('web speaks from the first phrase and joins the pieces without a gap', t => {
+  const {audio, sources, speaking, context} = webPlayback(t);
+  const rate = audioTypes.WEB_VI_REPLY_RATE;
+  try {
+    const reply = audio.play(Buffer.concat([replyPcm(1000, 1400), replyPcm(200), replyPcm(200, 1400)]));
+    assert.equal(sources.length, 1);
+    const [first] = sources;
+    assert(first.buffer.duration > 1 && first.buffer.duration < 1.2);
+    assert.equal(audio.play(Buffer.concat([replyPcm(1500, 1400), replyPcm(200), replyPcm(300, 1400)])), reply);
+    assert.equal(sources.length, 2);
+    assert(Math.abs(sources[1].startTime - first.startTime - first.buffer.duration / rate) < 1e-9);
+    context.currentTime = first.startTime + .5;
+    assert(Math.abs(audio.heard().seconds - .5 * rate) < 1e-9);
+    context.currentTime = sources[1].startTime + .5;
+    assert(Math.abs(audio.heard().seconds - first.buffer.duration - .5 * rate) < 1e-9);
+    first.onended(); sources[1].onended();
+    assert.deepEqual(speaking.filter(value => !value), [], 'the reply is not over while more is on its way');
+    audio.flush();
+    assert.equal(sources.length, 3);
+    assert(Math.abs(sources.reduce((total, node) => total + node.buffer.duration, 0) - 3.4) < 1e-6);
+    sources[2].onended();
+    assert.equal(speaking.at(-1), false);
+  } finally { audio.close(); }
+});
+
 test('web interruption stops current playback and drops pending audio', t => {
   const {audio, sources, speaking} = webPlayback(t);
   try {
@@ -426,9 +624,9 @@ test('web interruption stops current playback and drops pending audio', t => {
 
 test('every language and voice opens with its own recording and transcript', () => {
   const spoken = JSON.parse(readFileSync(join(__dirname, '../assets/live-greetings/transcripts.json'), 'utf8'));
-  const recordings = ['vi', 'en', 'zh'].flatMap(language => ['female', 'male'].map(voice => greetings.welcomeSource({language, voice})));
-  assert.equal(new Set(recordings).size, 6);
-  assert.deepEqual(Object.keys(spoken).sort(), ['en', 'vi', 'zh']);
+  const recordings = ['vi', 'en', 'zh', 'hk'].flatMap(language => ['female', 'male'].map(voice => greetings.welcomeSource({language, voice})));
+  assert.equal(new Set(recordings).size, 8);
+  assert.deepEqual(Object.keys(spoken).sort(), ['en', 'hk', 'vi', 'zh']);
   for (const file of recordings) assert(statSync(file).size < 40_000, 'A welcome must load at once');
 });
 
@@ -492,10 +690,14 @@ test('first Live tap starts the preloaded recording before the socket is ready a
     './greetings': greetings,
     '../../../components/ui/Tap': {},
     '../../../i18n/LanguageProvider': {useI18n},
-    './stage': {liveStage: {level: {current: 0}, show() {}, hide() {}}},
+    './audioTypes': audioTypes,
+    './LiveLight': {},
+    './liveOpen': {setLiveOpen() {}},
+    '../../../components/layout/useLayout': {useNarrowLayout: () => false},
     './voiceTurn': voice,
     './locale': {},
     './timeline': {},
+    './spokenCaptions': load('spokenCaptions.ts'),
   });
   const ref = {};
   LiveConversation({

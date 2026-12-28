@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from app.ai.chinese import written
 from app.ai.money import plain
 from app.models.agent_run import AgentRun
 from app.services.auth import verify_seller
@@ -79,10 +80,12 @@ class LiveHistory:
     def transcript(self, role, value, final=False, detected=None):
         attr, limit = ('user', 4000) if role == 'user' else ('assistant', 6000)
         previous = getattr(self, attr)
-        merged = merge_transcript(previous, value, final=final)
+        merged = merge_transcript(previous, written(self.language, value), final=final)
         setattr(self, attr, merged[:limit])
         if role == 'user':
             self.language = spoken_language(self.user, detected, self.language)
+        # Recognition returns either script; the seller reads one.
+        setattr(self, attr, written(self.language, getattr(self, attr)))
 
     def result(self, result, facts):
         if len(self.results) < 4:
