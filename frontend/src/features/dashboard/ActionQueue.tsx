@@ -8,7 +8,8 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { BatchOrders } from './BatchOrders';
 import type { ManagementRoute } from './DashboardScreen';
 
-/** What to do first today. The server ranks the queues; older servers send counts only. */
+/** What to do first today. The server ranks the queues; older servers send counts only.
+ *  When a refresh fails the rows stay in place without numbers, so the page does not jump. */
 export function ActionQueue({ data, stale, reduceMotion, onOpen, onStore, onRefresh }: {
   data: ManagementData; stale: boolean; reduceMotion: boolean;
   onOpen: (route: ManagementRoute) => void; onStore: (path: string) => void; onRefresh: () => void;
@@ -37,17 +38,17 @@ export function ActionQueue({ data, stale, reduceMotion, onOpen, onStore, onRefr
   const first = items[0], ready = plan?.orders.length ?? 0;
   const idle = !stale && !first;
   return <View testID="action-queue" style={[ui.card, { paddingHorizontal: 0 }]}>
-    {stale || idle ? <View style={[ui.row, s.notice]}>
+    {!first ? <View style={[ui.row, s.notice]}>
       <View style={[ui.iconTile, s.tile, { backgroundColor: idle ? IOS.greenSoft : BRAND.orangeSoft }]}>
         <Ionicons name={idle ? 'checkmark' : 'refresh-outline'} size={24} color={idle ? IOS.green : BRAND.orangeInk} /></View>
       <View style={ui.grow}><Text style={ui.listTitle}>{idle ? t('Không có mục chờ xử lý') : t('Cần cập nhật số liệu')}</Text>
         <Text style={ui.caption}>{idle ? t('Đơn hàng, tồn kho và đánh giá đều ổn') : t('Đồng bộ lại để xem việc mới nhất')}</Text></View>
     </View> : items.map((item, index) => <View key={item.key}>
       {index ? <View style={[ui.separator, { marginLeft: 62 }]} /> : null}
-      <Tap accessibilityRole="button" accessibilityLabel={item.label + ': ' + count(item.value)} onPress={item.open} style={s.item}>
-        <View style={[s.rank, { backgroundColor: index ? IOS.fill : BRAND.orangeSoft }]}><Text style={[s.number, { color: index ? IOS.secondary : BRAND.orangeInk }]}>{index + 1}</Text></View>
-        <View style={ui.grow}><Text style={ui.productName}>{item.title}</Text>
-          {item.hint ? <Text numberOfLines={2} style={ui.caption}>{item.hint}</Text> : null}</View>
+      <Tap accessibilityRole="button" accessibilityLabel={item.label + ': ' + (stale ? t('chờ cập nhật') : count(item.value))} onPress={item.open} style={s.item}>
+        <View style={[s.rank, { backgroundColor: index || stale ? IOS.fill : BRAND.orangeSoft }]}><Text style={[s.number, { color: index || stale ? IOS.secondary : BRAND.orangeInk }]}>{stale ? '—' : index + 1}</Text></View>
+        <View style={ui.grow}><Text style={ui.productName}>{stale ? item.label : item.title}</Text>
+          {item.hint ? <Text numberOfLines={2} style={ui.caption}>{stale ? t('Cần cập nhật số liệu') : item.hint}</Text> : null}</View>
         <Ionicons name="chevron-forward" size={16} color={IOS.tertiary} />
       </Tap>
     </View>)}

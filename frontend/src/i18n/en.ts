@@ -925,7 +925,7 @@ export const en = {
   'Duyệt nhanh {count} đơn': 'Review {count} order{s}',
   'Duyệt nhanh đơn chờ': 'Confirm pending orders',
   'Tối đa 10 đơn cũ nhất. Đơn được chọn chuyển sang Chờ lấy hàng, tình trạng thanh toán giữ nguyên.':
-    'Up to 10 of the oldest orders. Selected orders move to Awaiting pickup; payment status stays the same.',
+    'Up to 10 of the oldest orders. Selected orders move to Ready for pickup; payment status stays the same.',
   'Mất kết nối giữa chừng. Bấm thử lại, đơn đã xác nhận sẽ không bị làm lại.':
     'The connection dropped partway. Try again; confirmed orders won’t be repeated.',
   'Đã xác nhận {done}/{total} đơn': '{done} of {total} orders confirmed',

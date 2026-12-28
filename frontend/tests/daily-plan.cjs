@@ -16,7 +16,7 @@ async function open(browser, { language = 'vi', theme = 'light', width = 390, he
   const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' });
   const errors = [], changes = [];
   page.on('pageerror', error => errors.push(error.message));
-  await mockApi(page, (route, days, headers) => route.fulfill({ headers, json: { data: { ...snapshot(days), daily_plan: plan } } }));
+  await mockApi(page, (route, days, headers) => route.fulfill({ headers, json: { data: { ...snapshot(days), ...(plan && { daily_plan: plan }) } } }));
   await page.route('**/management/orders/*', route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     changes.push({ id: Number(new URL(route.request().url()).pathname.split('/').pop()), ...route.request().postDataJSON() });
@@ -88,7 +88,7 @@ const paid = (route, extra = {}) => route.fulfill({ headers: cors, json: { data:
     await twice.page.close();
 
     // An older server without a plan still gets a working card.
-    const old = await open(browser, { plan: undefined, answer: paid });
+    const old = await open(browser, { plan: null, answer: paid });
     await old.card.getByRole('button', { name: 'Xử lý ngay' }).waitFor();
     assert.equal(await old.card.getByText(/Duyệt nhanh/).count(), 0);
     await old.page.close();
@@ -98,7 +98,7 @@ const paid = (route, extra = {}) => route.fulfill({ headers: cors, json: { data:
       const { t } = i18n(language);
       const view = await open(browser, { language, theme, width, height: 760, answer: paid });
       await view.card.getByRole('button', { name: t('Duyệt nhanh {count} đơn', { count: 3 }) }).click();
-      const confirm = view.page.getByRole('button', { name: t('Xác nhận {count} đơn', { count: 3 }) });
+      const confirm = view.page.getByRole('button', { name: t('Xác nhận {count} đơn', { count: 3 }), exact: true });
       await confirm.waitFor();
       await view.page.waitForTimeout(500);
       const box = await confirm.boundingBox();

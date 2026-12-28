@@ -128,7 +128,7 @@ export function ExtensionShell() {
     </View>
     <ExtensionBar onPage={setPage} onConnection={onConnection}/>
     <View accessibilityRole="tablist" style={{flexDirection: 'row', borderBottomWidth: 1, borderColor: IOS.separator, backgroundColor: IOS.card, paddingHorizontal: 8, paddingVertical: 6, gap: 2}}>
-      {TABS.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityLabel={t(item.title)} accessibilityState={{selected: item.key === tab}} onPress={() => setTab(item.key)} style={({pressed}) => ({
+      {TABS.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityLabel={t(item.title)} accessibilityState={{selected: item.key === tab}} aria-selected={item.key === tab} onPress={() => setTab(item.key)} style={({pressed}) => ({
         flex: 1, minWidth: 0, paddingVertical: 6, gap: 3, minHeight: 44, alignItems: 'center', justifyContent: 'center',
         borderRadius: 9, backgroundColor: tab === item.key ? BRAND.orangeSoft : 'transparent', opacity: pressed ? .72 : 1,
       })}>
