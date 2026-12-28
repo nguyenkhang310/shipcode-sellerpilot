@@ -424,6 +424,14 @@ test('web interruption stops current playback and drops pending audio', t => {
   } finally { audio.close(); }
 });
 
+test('every language and voice opens with its own recording and transcript', () => {
+  const spoken = JSON.parse(readFileSync(join(__dirname, '../assets/live-greetings/transcripts.json'), 'utf8'));
+  const recordings = ['vi', 'en', 'zh'].flatMap(language => ['female', 'male'].map(voice => greetings.welcomeSource({language, voice})));
+  assert.equal(new Set(recordings).size, 6);
+  assert.deepEqual(Object.keys(spoken).sort(), ['en', 'vi', 'zh']);
+  for (const file of recordings) assert(statSync(file).size < 40_000, 'A welcome must load at once');
+});
+
 test('first Live tap starts the preloaded recording before the socket is ready and opens the mic when it ends', async t => {
   const events = [], messages = [], media = [];
   const platform = {Platform: {OS: 'web'}};
