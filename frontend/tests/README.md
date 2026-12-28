@@ -11,6 +11,13 @@ npm run build
 npm run build:ios
 ```
 
+`i18n.cjs` (nằm trong `test:api`) đối chiếu hai bộ dịch tiếng Anh và tiếng Trung: cùng
+danh sách câu, cùng chỗ điền giá trị, không sót tiếng Việt, mọi câu app hiển thị đều có bản
+dịch, và định dạng tiền/ngày theo từng ngôn ngữ. Câu tiếng Việt trong mã nguồn là câu gốc;
+thêm câu mới thì thêm bản dịch vào `src/i18n/en.ts` và `src/i18n/zh.ts`.
+`live-voice.cjs` kiểm tra nhận giọng, phát câu trả lời, ngắt lời, ngôn ngữ Live và vị trí
+vùng sáng so với Dynamic Island/tai thỏ.
+
 TypeScript bật strict và kiểm tra biến/tham số không dùng. `api-transport.cjs` kiểm tra ưu tiên URL API, ID ổn định khi thử lại, lấy kết quả đã lưu và hủy yêu cầu. `chat-messages.cjs` kiểm tra gộp bước upload nội bộ vào caption khi khôi phục lịch sử, giữ gallery và không tải lại ảnh đã hủy.
 
 `svg-gradients.cjs` chạy bộ trích gradient native thật của phiên bản
@@ -52,6 +59,8 @@ node frontend/tests/chat-history.cjs
 node frontend/tests/dashboard-live.cjs
 node frontend/tests/chat-motion.cjs
 node frontend/tests/chat-reports.cjs
+node frontend/tests/chat-product-sync.cjs
+node frontend/tests/keyboard.cjs
 ```
 
 Nếu Playwright không nằm trong dependency cục bộ, đặt `PLAYWRIGHT_MODULE` tới module đã cài và `CHROME_EXECUTABLE` tới Chrome. `QA_APP_URL` và `QA_API_ORIGIN` có thể đổi địa chỉ test. Không dùng API shop thật cho các test có tạo/sửa dữ liệu.
@@ -67,12 +76,18 @@ Nếu Playwright không nằm trong dependency cục bộ, đặt `PLAYWRIGHT_MO
 - `chat-history`: vuốt trái thực tế, ghim/bỏ ghim, lưu qua reload, hủy/xác nhận xóa hội thoại đang mở và vùng chạm ở 320px.
 - `dashboard-live`: số đơn/doanh thu tự cập nhật, khung giữ nguyên, tạm ngừng khi rời Quản lý, cập nhật ngay khi quay lại và phục hồi sau lỗi kết nối.
 - `chat-motion`: chuyển tab hiện nội dung đầy đủ ngay, không fade/trượt cả trang; chỉ một tab tương tác, giữ vị trí cuộn sản phẩm, không tải lại danh mục vừa xem và vẫn làm mới sau đồng bộ thủ công. Kiểm tra bản nháp, mở/đóng lịch sử, input 55 dòng và Giảm chuyển động. Chặn toàn bộ API bằng fixture; không cần 8123.
+- `chat-product-sync`: soạn, thêm ảnh, đăng và đổi giá sản phẩm qua chat; mất phản hồi khi đăng rồi thử lại không tạo sản phẩm trùng; danh sách sản phẩm tự cập nhật. Ghi vào shop tạm nên cần server QA vừa khởi động.
+- `keyboard`: mở bàn phím giả lập ở sáu cỡ điện thoại (320×568 đến 430×932, có cả trường hợp iOS đẩy trang lên), chạm từng ô của màn đăng nhập, chat, tìm kiếm, sửa sản phẩm và sửa đơn. Ô đang nhập và nút gửi/lưu phải nằm trên bàn phím, không bị thanh dưới hay phần tử khác đè lên. Chỉ nhập thử, không lưu.
 - `chat-reports`: gọi API QA thật để đối chiếu biểu đồ với facts, chạm chọn mốc,
   mở/thu bảng, tồn kho và kỳ không phát sinh. Kiểm tra sáng/tối ở 320/390/520px.
   Cần server QA 8123 và web 5174 ở trên; có thể đổi bằng `QA_APP_URL`.
   Không dùng shop thật; thông tin đăng nhập được chặn bằng fixture.
 
 Ảnh và JSON kết quả nằm trong `docs/evaluations/`, được gitignore. Khi xong, dừng hai server QA và chạy lại `npm run build` để bỏ địa chỉ API thử khỏi bundle web.
+
+Server 8123 bỏ qua xác thực. `qa-server.cjs` trả lời các yêu cầu đăng nhập bằng một người
+bán giả, và `enterApp(page)` bấm qua màn đăng nhập. Gọi `enterApp` sau mỗi lần mở hoặc tải
+lại trang vì phiên web không được lưu. Với `QA_API_ORIGIN` ở cổng 8124, đăng nhập chạy thật.
 
 Các test browser không thay thế kiểm tra safe area, bàn phím, Dynamic Type và vòng đời app trên iPhone thật.
 
@@ -135,6 +150,7 @@ thay snapshot khi số liệu giữ nguyên. Có thể cài bộ chạy riêng n
 npm install --prefix /tmp/sellerpilot-qa --no-save react@19.3.0 react-test-renderer@19.3.0
 QA_NODE_MODULES=/tmp/sellerpilot-qa/node_modules node --test frontend/tests/dashboard-state.cjs
 QA_NODE_MODULES=/tmp/sellerpilot-qa/node_modules node --test frontend/tests/navigation-state.cjs
+QA_NODE_MODULES=/tmp/sellerpilot-qa/node_modules node --test frontend/tests/dashboard-native.cjs
 ```
 
 React phát cảnh báo `react-test-renderer is deprecated`; bộ chạy này chỉ phục vụ

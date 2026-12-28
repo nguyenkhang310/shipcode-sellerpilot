@@ -4,10 +4,10 @@ from datetime import date, datetime
 
 from sqlalchemy import select
 
-from app.ai.fallback import extract_price, extract_sku, normalize_text
+from app.ai.fallback import extract_sku, normalize_text, price_change
 from app.ai.contracts import ParsedCommand
 from app.ai.context import bounded_history
-from app.ai.quick_reads import english_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
+from app.ai.quick_reads import foreign_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
 from app.ai.text import assistant_text
 from app.ai.money import money_mentions
 from app.ai.small_talk import social_reply
@@ -114,7 +114,7 @@ def contextual_read(message, runs, *, today):
     last = next((run for run in reversed(runs) if not (run.tool_name is None and social_reply(run.message))), None)
     if not last:
         return None
-    text = english_sales_text(read_text(message))
+    text = foreign_sales_text(read_text(message))
     facts = json.loads(last.facts_json)
     reports = [item['sales_context'] for item in facts.get('live_results', []) if item.get('sales_context')]
     sales = facts if last.tool_name == 'get_shop_summary' else reports[0] if len(reports) == 1 else None
@@ -191,17 +191,21 @@ def resolve_message(message, runs):
         selected_sku = facts["sku"]
 
     explicit = extract_sku(text)
-    reference = any(word in text for word in (
-        "nó", "cái này", "mẫu này", "sản phẩm này", "mã này", "cai nay", "ma nay",
-        "đổi giá", "doi gia", "giá", "gia", "tồn", "ton", "còn", "con", "thứ", "thu", "đầu tiên",
-    ))
+    # Whole words only: "giao hàng" is not "gia", and "gia đình" is not "giá" once accents are typed.
+    words = "nó|cái này|mẫu này|sản phẩm này|mã này|giá|tồn|còn|thứ|đầu tiên"
+    if plain(text) == text:
+        words = "cai nay|mau nay|san pham nay|ma nay|gia|ton|con|thu|dau tien"
+    reference = re.search(rf"(?<!\w)(?:{words})(?!\w)", text)
     if not explicit and selected_sku and reference:
         return message + "\nSKU " + selected_sku
     # A bare SKU or bare price can complete the immediately previous clarification.
     missing = facts.get("missing_fields", [])
     if last.intent == "change_price" and missing:
         if explicit and "sku" in missing:
-            old_price = extract_price(normalize_text(last.message), sku=extract_sku(normalize_text(last.message)))
+            earlier = normalize_text(last.message)
+            old_price, difference = price_change(earlier, sku=extract_sku(earlier))
+            if difference is not None:
+                return f"{'Tăng' if difference > 0 else 'Giảm'} giá SKU {explicit} {'thêm' if difference > 0 else 'bớt'} {abs(difference)}đ"
             return f"Đổi giá SKU {explicit}" + (f" thành {old_price}đ" if old_price is not None else "")
         money = money_mentions(text.strip(' .!?'))
         money_only = len(money) == 1 and money[0].start == 0 and money[0].end == len(text.strip(' .!?'))
@@ -235,7 +239,7 @@ def run_data(session, run):
         draft_data['missing_fields'] = list(dict.fromkeys(facts.get('pending_fields', []) + draft_data['missing_fields']))
     return {
         "run_id": run.id, "conversation_id": run.conversation_id,
-        "answer": assistant_text(facts.get('live_spoken_answer') or run.answer), "intent": run.intent, "mode": run.mode,
+        "answer": assistant_text(facts.get('live_spoken_answer') or facts.get('shown_answer') or run.answer), "intent": run.intent, "mode": run.mode,
         "provider": run.provider, "model": run.model, "fallback_reason": run.fallback_reason,
         "tool": run.tool_name, "facts": facts,
         "proposal": proposal_to_dict(proposal) if proposal else None,
@@ -246,7 +250,12 @@ def run_data(session, run):
     }
 
 
+def shown_message(run, facts):
+    """The seller's own words. The stored message can be their Vietnamese translation."""
+    return facts.get('live_spoken_message') or facts.get('shown_message') or run.message
+
+
 def turn_data(session, run):
     response = run_data(session, run)
-    return {'message': response['facts'].get('live_spoken_message') or run.message,
+    return {'message': shown_message(run, response['facts']),
             'created_at': run.created_at.isoformat() + 'Z', 'response': response}

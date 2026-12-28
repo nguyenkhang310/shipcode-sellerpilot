@@ -3,7 +3,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const fs=require('node:fs');
-const {useQaServer,qaFetch}=require('./qa-server.cjs');
+const {useQaServer,qaFetch,enterApp}=require('./qa-server.cjs');
 const output=path.resolve(__dirname,'../../docs/evaluations/order-editor');
 fs.mkdirSync(output,{recursive:true});
 let browser;
@@ -22,7 +22,7 @@ let browser;
   if(lose){lose=false;return route.abort('failed');}
   await route.fulfill({response});
  });
- await page.goto(process.env.QA_APP_URL||'http://127.0.0.1:5174');
+ await page.goto(process.env.QA_APP_URL||'http://127.0.0.1:5174');await enterApp(page);
  await page.getByRole('tab',{name:'Đơn hàng',exact:true}).click();
  await page.getByRole('button',{name:'Chi tiết đơn #5',exact:true}).click();
  const open=()=>page.getByRole('button',{name:'Quản lý đơn #5',exact:true}).click();

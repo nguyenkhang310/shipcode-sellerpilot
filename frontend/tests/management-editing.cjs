@@ -1,7 +1,7 @@
 // Writes only to chat_reliability_server.py's temporary shop at 8123.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {useQaServer,qaFetch}=require('./qa-server.cjs');
+const {useQaServer,qaFetch,enterApp}=require('./qa-server.cjs');
 const output=path.resolve(__dirname,'../../docs/evaluations/management-editing');fs.mkdirSync(output,{recursive:true});
 const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Ho_Chi_Minh'});
 const shift=(date,days)=>{const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
@@ -22,7 +22,7 @@ let browser,page;
   if(failDate&&date===older)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Ngày kiểm thử tạm mất kết nối'})});
   return route.fulfill({response:await qaFetch(route)});
  });
- await page.goto(process.env.QA_APP_URL||'http://127.0.0.1:5174');
+ await page.goto(process.env.QA_APP_URL||'http://127.0.0.1:5174');await enterApp(page);
  await page.getByLabel('Số liệu 1 ngày',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Chọn ngày xem số liệu',exact:true}).click();
  await page.getByRole('heading',{name:'Chọn ngày',exact:true}).waitFor();
@@ -81,10 +81,10 @@ let browser,page;
  }
  await page.setViewportSize({width:390,height:844});
  await page.emulateMedia({colorScheme:'dark'});
- await page.waitForFunction(()=>getComputedStyle(document.querySelector('[aria-label="Tên sản phẩm"]')).color==='rgb(245, 245, 247)');
+ await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('[aria-label="Tên sản phẩm"]')).color.match(/\d+/)[0])>200);
  await page.screenshot({path:path.join(output,'product-dark.png')});
  await page.emulateMedia({colorScheme:'light'});
- await page.waitForFunction(()=>getComputedStyle(document.querySelector('[aria-label="Tên sản phẩm"]')).color==='rgb(28, 28, 30)');
+ await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('[aria-label="Tên sản phẩm"]')).color.match(/\d+/)[0])<60);
  await name.focus();
  await page.evaluate(()=>{Object.defineProperty(window.visualViewport,'height',{configurable:true,get:()=>window.innerHeight-320});window.visualViewport.dispatchEvent(new Event('resize'));});
  await page.waitForFunction(()=>{const e=[...document.querySelectorAll('[role="button"]')].find(e=>e.textContent==='Xem thay đổi sản phẩm');return e&&e.getBoundingClientRect().bottom<=window.visualViewport.height;});

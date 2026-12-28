@@ -2,20 +2,22 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Image, View } from 'react-native';
 import { productImageUrl } from '../../api/client';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 
-export function ProductThumbnail({ uri, size = 52, radius = 12, label = 'Ảnh sản phẩm' }: {
+export function ProductThumbnail({ uri, size = 52, radius = 12, label }: {
   uri: string | null | undefined;
   size?: number;
   radius?: number;
   label?: string;
 }) {
   const { ui, IOS } = useTheme();
+  const { t } = useI18n();
   const [failed, setFailed] = useState(false);
   const source = productImageUrl(uri || null);
   useEffect(() => setFailed(false), [source]);
 
-  return <View accessibilityLabel={label} style={[ui.productImage, {
+  return <View accessibilityLabel={label ?? t('Ảnh sản phẩm')} style={[ui.productImage, {
     flexShrink: 0,
     width: size,
     height: size,

@@ -295,21 +295,21 @@ class UTEMallRepository:
                     if existing["source_id"] == source_id:
                         connection.commit()
                         return int(existing["id"])
-                    raise ProductPublishConflictError("SKU already exists")
+                    raise ProductPublishConflictError("Mã SKU này đã có trong shop. Bạn tạo lại bản nháp để dùng mã mới nhé.")
                 if connection.execute(
                     "SELECT 1 FROM product_variant WHERE UPPER(sku)=UPPER(?) LIMIT 1", (sku,)
                 ).fetchone():
-                    raise ProductPublishConflictError("SKU already exists")
+                    raise ProductPublishConflictError("Mã SKU này đã có trong shop. Bạn tạo lại bản nháp để dùng mã mới nhé.")
                 category = connection.execute(
                     "SELECT id FROM category WHERE id=? LIMIT 1", (category_id,)
                 ).fetchone()
                 if not category:
-                    raise ProductPublishConflictError("Category no longer exists")
+                    raise ProductPublishConflictError("Ngành hàng này không còn trên shop. Bạn chọn ngành hàng khác nhé.")
                 shop = connection.execute(
                     "SELECT location FROM shop WHERE id=? AND status='active'", (shop_id,)
                 ).fetchone()
                 if not shop:
-                    raise ProductPublishConflictError("Shop is not active")
+                    raise ProductPublishConflictError("Shop đang tạm ngưng nên chưa thể đăng sản phẩm.")
                 now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
                 slug = f"utech-sellerpilot-{draft_id}-{sku.lower()}"
                 primary_image_url = image_urls[0] if image_urls else ""
@@ -349,7 +349,7 @@ class UTEMallRepository:
         except ProductPublishConflictError:
             raise
         except sqlite3.IntegrityError as error:
-            raise ProductPublishConflictError("Product data changed before publishing") from error
+            raise ProductPublishConflictError("Dữ liệu sản phẩm vừa thay đổi. Bạn kiểm tra lại bản nháp trước khi đăng nhé.") from error
         except sqlite3.Error as error:
             raise ShopDatabaseError("Cannot publish product") from error
 

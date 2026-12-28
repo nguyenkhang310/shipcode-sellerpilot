@@ -21,6 +21,7 @@ from app.ai.small_talk import social_reply
 from app.ai.quantities import quantity_value
 from app.ai.listing_evidence import commercial_context
 from app.ai.text import conversational_text, reply_format_issue
+from app.services.chat_language import browser_answer_in_language
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +217,7 @@ class BrowserRequests:
         async def run():
             try:
                 async with asyncio.timeout(90):
-                    return {'status': 'completed', 'result': await browser_assist(payload, provider)}
+                    return {'status': 'completed', 'result': await browser_answer_in_language(payload, provider, browser_assist)}
             except (AIProviderError, ValidationError, HTTPException, TimeoutError) as error:
                 reason = error.reason if isinstance(error, AIProviderError) else 'invalid_response'
                 return {'status': 'failed', 'reason': reason,

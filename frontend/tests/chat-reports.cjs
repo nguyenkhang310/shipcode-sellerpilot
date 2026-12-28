@@ -58,11 +58,11 @@ let browser, page;
   await trend.scrollIntoViewIfNeeded();
   const bounds = await trend.boundingBox();
   await trend.click({ position: { x: bounds.width * 0.95, y: bounds.height * 0.5 } });
-  await page.waitForFunction(() => document.querySelector('[data-testid="chat-report-trend"]').getAttribute('aria-valuenow') === '6');
+  await page.waitForFunction(() => document.querySelector('[data-testid="chat-report-trend"]').getAttribute('aria-valuenow') === '7');
   await sales.getByRole('tab', { name: 'Trạng thái', exact: true }).click();
   assert.equal(await sales.getByTestId('chat-report-trend').count(), 0);
   assert.equal(await sales.getByTestId('chat-report-chart').count(), 1);
-  await sales.getByRole('tab', { name: 'Bảng số liệu', exact: true }).click();
+  await sales.getByRole('tab', { name: 'Số liệu', exact: true }).click();
   assert.equal(await sales.getByTestId('chat-report-chart').count(), 0);
   await sales.getByRole('button', { name: 'Xem đủ 7 dòng' }).click();
   assert.equal(await sales.getByTestId('chat-report-table').count(), 1);
@@ -70,7 +70,8 @@ let browser, page;
   await sales.getByRole('tab', { name: 'Xu hướng', exact: true }).click();
   await sales.getByRole('button', { name: 'Chi tiết báo cáo' }).click();
   assert.equal(await sales.getByTestId('chat-report-details').count(), 1);
-  await sales.getByRole('button', { name: 'Thu gọn báo cáo' }).click();
+  await sales.getByRole('button', { name: 'Chi tiết báo cáo' }).click();
+  assert.equal(await sales.getByTestId('chat-report-details').count(), 0);
   assert.equal(reports.length, 1, 'Switching report tabs must not call AI/API again');
   for (const width of [320, 390, 520]) {
     for (const theme of ['light', 'dark']) {
@@ -92,22 +93,32 @@ let browser, page;
     assert.equal(updated.status(), 200);
   }
   const stock = await send('Hàng sắp hết');
-  await stock.getByRole('tab', { name: 'Bảng số liệu', exact: true }).click();
+  await stock.getByRole('tab', { name: 'Số liệu', exact: true }).click();
   const table = stock.getByTestId('chat-report-table');
   await table.scrollIntoViewIfNeeded();
   assert.match(await table.innerText(), /Giá bán/);
   assert.match(await table.innerText(), /SEED-PHONE/);
   assert.equal(reports.at(-1).table.rows[0][1], 3);
   await page.setViewportSize({ width: 320, height: 740 });
+  // The table scrolls sideways only when its columns do not fit. Either way no cell may be cut off.
+  await page.waitForFunction(() => {
+    const table = document.querySelector('[data-testid="chat-report-table"]');
+    return table && table.getBoundingClientRect().right <= innerWidth;
+  });
   const horizontal = table.getByTestId('chat-report-table-scroll');
-  assert(await horizontal.evaluate(el => el.scrollWidth > el.clientWidth));
-  await horizontal.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-  assert(await horizontal.evaluate(el => el.scrollLeft > 0));
+  if (await horizontal.count()) {
+    assert(await horizontal.evaluate(el => el.scrollWidth > el.clientWidth));
+    await horizontal.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    assert(await horizontal.evaluate(el => el.scrollLeft > 0));
+  } else {
+    assert(await table.evaluate(el => [...el.querySelectorAll('*')].every(node =>
+      node.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)));
+  }
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: path.join(output, 'stock-320-dark.png') });
   const empty = await send('Doanh thu ngày 01/01/1999');
   assert.equal(reports.at(-1).metrics[0].value, 0);
-  assert.match(await empty.innerText(), /Chưa có số liệu phát sinh/);
+  assert.match(await empty.innerText(), /Giá trị đơn hàng\s+0\s₫\s+Đơn hợp lệ\s+0/);
   assert(!/NaN|Infinity/.test(await empty.innerText()));
   const input = page.getByRole('textbox', { name: 'Nhắn cho SellerPilot' });
   const sendButton = page.getByRole('button', { name: 'Gửi tin nhắn', exact: true });

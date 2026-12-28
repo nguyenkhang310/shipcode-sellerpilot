@@ -1,7 +1,7 @@
 // Requires chat_reliability_server.py; reads only its disposable legacy order #3.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
-const {useQaServer}=require('./qa-server.cjs');
+const {useQaServer,enterApp}=require('./qa-server.cjs');
 const output=path.resolve(__dirname,'../../docs/evaluations/order-chat');fs.mkdirSync(output,{recursive:true});
 let browser,page;
 (async()=>{
@@ -12,7 +12,7 @@ let browser,page;
  const errors=[],requests=[];let popups=0;
  page.on('pageerror',e=>errors.push(e.message));page.on('popup',()=>popups++);
  page.on('request',r=>{if(r.method()==='PATCH')requests.push(r.url());});
- await page.goto('http://127.0.0.1:5174');
+ await page.goto('http://127.0.0.1:5174');await enterApp(page);
  await page.getByRole('tab',{name:'SellerPilot',exact:true}).click();
  await page.getByRole('textbox',{name:'Nhắn cho SellerPilot'}).fill('Đơn #3 sao rồi?');
  await page.getByRole('button',{name:'Gửi tin nhắn',exact:true}).click();

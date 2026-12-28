@@ -24,7 +24,7 @@ export function InterfaceIcon({ name, size = 24, color }: { name: InterfaceIconN
     plan: <><Rect x={4} y={5.5} width={16} height={15} rx={2} /><Path d="M8 3v5M16 3v5M4 10.5h16M8 14h3M8 17h6" /></>,
   }[name];
   const accessibility = Platform.OS === 'web'
-    ? { 'aria-hidden': true as const, focusable: false }
+    ? { 'aria-hidden': true as const }
     : { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no' as const };
   return <NativeSymbol name={SYMBOLS[name]} size={size} color={color} fallback={<Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" {...accessibility}>{drawing}</Svg>} />;
 }

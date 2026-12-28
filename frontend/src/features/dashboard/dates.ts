@@ -6,5 +6,4 @@ export const shiftDay = (date: string, amount: number) => {
   value.setUTCDate(value.getUTCDate() + amount);
   return value.toISOString().slice(0, 10);
 };
-export const displayDate = (date: string) => date.slice(8, 10) + '/' + date.slice(5, 7) + '/' + date.slice(0, 4);
 export const matchesPeriod = (data: ManagementData | null, days: number, date: string | null) => Boolean(data && data.days === days && (date ? data.from_date === date && data.to_date === date : !data.selected_date));

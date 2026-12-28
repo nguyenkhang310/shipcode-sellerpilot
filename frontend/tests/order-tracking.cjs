@@ -1,7 +1,7 @@
 // Requires chat_reliability_server.py. Operates only on its disposable order #10.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),{randomUUID}=require('node:crypto');
-const {useQaServer,qaFetch}=require('./qa-server.cjs');
+const {useQaServer,qaFetch,enterApp}=require('./qa-server.cjs');
 const output=path.resolve(__dirname,'../../docs/evaluations/order-tracking');fs.mkdirSync(output,{recursive:true});
 let browser,page;
 (async()=>{
@@ -13,7 +13,7 @@ let browser,page;
  const errors=[],checks=[],patches=[];let popups=0;
  page.on('pageerror',e=>errors.push(e.message));page.on('popup',()=>popups++);
  await page.route('**/api/v1/management/orders/10',async route=>{if(route.request().method()==='PATCH')patches.push(route.request().postDataJSON());return route.fulfill({response:await qaFetch(route)});});
- await page.goto(process.env.QA_APP_URL||'http://127.0.0.1:5174');
+ await page.goto(process.env.QA_APP_URL||'http://127.0.0.1:5174');await enterApp(page);
  await page.getByRole('tab',{name:'Đơn hàng',exact:true}).click();
  await page.getByRole('textbox',{name:'Tìm đơn hàng',exact:true}).fill('#10');
  await page.getByText('1 đơn hàng',{exact:true}).waitFor();

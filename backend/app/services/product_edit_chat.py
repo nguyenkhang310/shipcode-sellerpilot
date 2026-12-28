@@ -23,6 +23,8 @@ from app.services.conversations import recent_runs, history_messages, resolve_me
 from app.services.product_edits import create_product_edit, edit_to_dict
 from app.services.seller_tools import ProposalConflictError
 
+# A product code between a field and its new value, with or without the word SKU.
+CODE=r'(?:\s+(?:sku\s+[a-z0-9._-]+|(?=[a-z])[a-z0-9._-]*\d[a-z0-9._-]*)(?![\w.-]))?'
 LABELS={'name':'tiêu đề','description':'mô tả','price_vnd':'giá bán','stock':'tồn kho','sku':'SKU'}
 
 
@@ -36,17 +38,31 @@ def is_product_edit_request(message):
         and re.search(r'\b(?:tieu de|ten san pham|doi ten|sua ten|cap nhat ten|mo ta|ton(?: kho)?|so luong(?: ton)?)\b',text))
 
 
-def _text_value(message,label):
-    match=re.search(label+r'(?:\s+(?:cho|của|cua))?(?:\s+sku\s+[a-z0-9._-]+)?\s*(?:thành|thanh|là|la|[:=])\s*',message,re.I)
-    if not match:
-        return None
-    quoted=re.match(r'["“]([\s\S]*?)["”]',message[match.end():])
+def _text_values(message):
+    """Titles and descriptions in the order they were written. A label inside another value is its content."""
+    found=[]
+    for field,label in (('name',r'(?:tiêu đề|tieu de|tên(?: sản phẩm)?|ten(?: san pham)?|đổi tên|doi ten)'),('description',r'(?:mô tả|mo ta)')):
+        for match in re.finditer(r'(?<!\w)'+label+r'(?:\s+(?:cho|của|cua))?'+CODE+r'\s*(?:(?:thành|thanh|là|la)(?!\w)\s*[:=]?|[:=])\s*',message,re.I):
+            value,end=_written_value(message,match.end(),field)
+            found.append((match.start(),end,field,value))
+    changes,last_end={},0
+    for start,end,field,value in sorted(found):
+        if start>=last_end:
+            last_end=end
+            if value and field not in changes:
+                changes[field]=value
+    return changes
+
+
+def _written_value(message,start,field):
+    quoted=re.match(r'["“]([\s\S]*?)["”]',message[start:])
     if quoted:
-        return quoted[1].strip()
+        return quoted[1].strip(),start+quoted.end()
     boundary=rf'(?:\n|[,;])\s*(?=(?:(?:giá(?: bán| mới)?|gia(?: ban| moi)?|tồn(?: kho)?|ton(?: kho)?|số lượng|so luong)\s*(?:(?:[:=]|thành|thanh|là|la|còn|con)\s*)?{NUMBER}\b|(?:mô tả|mo ta|tiêu đề|tieu de|tên sản phẩm|ten san pham)\s*(?:[:=]|thành|thanh|là|la)))'
-    value=re.split(boundary,message[match.end():],maxsplit=1,flags=re.I)[0]
-    value=value.strip().strip('"“”')
-    return value if value else None
+    if field=='name':
+        boundary+=r'|\s+(?=(?:mô tả|mo ta)\s*[:=])'
+    value=re.split(boundary,message[start:],maxsplit=1,flags=re.I)[0]
+    return value.strip().strip('"“”'),start+len(value)
 
 
 def _mask_content(message,changes):
@@ -57,23 +73,26 @@ def _mask_content(message,changes):
     return message
 
 
-def local_changes(message):
-    changes={}
-    for field,label in (('name',r'(?:tiêu đề|tieu de|tên(?: sản phẩm)?|ten(?: san pham)?|đổi tên|doi ten)'),('description',r'(?:mô tả|mo ta)')):
-        value=_text_value(message,label)
-        if value is not None:
-            changes[field]=value
+STOCK_STEP=re.compile(r'\b(?:ton(?: kho)?|so luong(?: ton)?)\b.{0,60}?\b(tang(?: them)?|them|cong(?: them)?|giam(?: bot| di)?|bot|tru(?: di)?)\s+(\d[\d.,]*)(?=\s*(?:cai|chiec|san pham|sp|bo|doi)?\s*(?:$|[,;.\n]))')
+
+
+def local_changes(message,product=None):
+    changes=_text_values(message)
     commerce=_mask_content(message,changes)
-    for match in re.finditer(r'(?:giá|gia)(?:\s+(?:bán|ban|mới|moi))?(?:\s+sku\s+[a-z0-9._-]+)?\s*(?:(?::|=|thành|thanh|là|la|xuống|xuong|lên|len|còn|con)\s*)?',commerce,re.I):
+    for match in re.finditer(r'(?:giá|gia)(?:\s+(?:bán|ban|mới|moi))?'+CODE+r'\s*(?:(?::|=|thành|thanh|là|la|xuống|xuong|lên|len|còn|con)\s*)?',commerce,re.I):
         mentions=money_mentions(commerce[match.end():])
         if mentions and mentions[0].start==0 and mentions[0].value is not None:
             changes['price_vnd']=mentions[0].value
-    stock=re.search(r'(?:tồn(?: kho)?|ton(?: kho)?|số lượng(?: tồn)?|so luong(?: ton)?)(?:\s+sku\s+[a-z0-9._-]+)?\s*(?:(?::|=|thành|thanh|là|la|còn|con)\s*)?',commerce,re.I)
+    stock=re.search(r'(?:tồn(?: kho)?|ton(?: kho)?|số lượng(?: tồn)?|so luong(?: ton)?)'+CODE+r'\s*(?:(?:(?:giảm|giam|tăng|tang)\s+)?(?:thành|thanh|là|la|còn|con|lên|len|xuống|xuong)(?!\w)\s*[:=]?\s*|[:=]\s*)?',commerce,re.I)
     if stock:
-        tail=re.split(r'[\n;]|\s*,\s*(?=[^\W\d_])',commerce[stock.end():],maxsplit=1)[0]
+        tail=re.split(r'[\n;]|(?:\s*,|\s+(?:và|va))\s+(?=[^\W\d_])|,(?=[^\W\d_])',commerce[stock.end():],maxsplit=1)[0]
         value=quantity_value(read_text(tail))
         if value is not None:
             changes['stock']=value
+        elif product and (step:=STOCK_STEP.search(plain(commerce).lower())):
+            count=quantity_value(step[2].rstrip('.,'))
+            if count is not None:
+                changes['stock']=max(0,product['stock']+(count if step[1].startswith(('tang','them','cong')) else -count))
     return changes
 
 
@@ -144,11 +163,11 @@ async def handle_product_edit(session,shop,provider,*,message,conversation_id=No
             facts.update(missing_fields=['sku'],pending_edit_message=re.sub(r'\bsku\s*[:#-]?\s*'+re.escape(sku),'',instruction,flags=re.I))
         else:
             facts['selected_product']=product
-            changes=local_changes(instruction)
+            changes=local_changes(instruction,product)
             if original:
                 # The new reply wins over a value in the unfinished request.
                 # A bare count answers stock only when stock is what we asked.
-                changes.update(local_changes(message))
+                changes.update(local_changes(message,product))
                 last_edit=next((run for run in reversed(runs) if run.intent=='update_product'),None)
                 waiting=json.loads(last_edit.facts_json).get('missing_fields',[]) if last_edit else []
                 count=quantity_value(read_text(message)) if waiting==['stock'] else None
@@ -180,7 +199,7 @@ async def handle_product_edit(session,shop,provider,*,message,conversation_id=No
                     model=getattr(provider,'response_model',getattr(provider,'model',None))
                 except (AIProviderError,ValidationError,ValueError,TypeError) as error:
                     mode,reason='fallback',getattr(error,'reason','invalid_response')
-                    changes=local_changes(instruction)
+                    changes=local_changes(instruction,product)
             missing=requested-changes.keys()
             if missing or not changes:
                 fields=sorted(missing or {'name','description'})

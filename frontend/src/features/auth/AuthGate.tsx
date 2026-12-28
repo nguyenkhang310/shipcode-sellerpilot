@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Keyboard, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Keyboard, Platform, StyleSheet, View, type ViewInstance } from 'react-native';
 import { useAuth } from './AuthProvider';
 import { LoginScreen } from './LoginScreen';
 import { useReducedMotion } from '../../components/layout/useReducedMotion';
@@ -9,7 +9,7 @@ import { BrandLogo } from '../../components/ui/BrandLogo';
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const auth = useAuth()!;
-  const { isDark } = useTheme();
+  const { IOS } = useTheme();
   const reduced = useReducedMotion();
   const motion = useRef(reduced);
   motion.current = reduced;
@@ -21,8 +21,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (auth.phase === 'locked' || auth.phase === 'signed_out') locked.current = auth.phase === 'locked';
   const [retainLogin, setRetainLogin] = useState(true);
   const [entering, setEntering] = useState(false);
-  const [intro, setIntro] = useState(true);
-  const backgroundColor = isDark ? '#111315' : '#F6F6F8';
+  const [introDone, setIntroDone] = useState(false);
+  const [travel, setTravel] = useState(0);
+  const landing = useRef(new Animated.Value(0)).current;
+  const loginLogo = useRef<ViewInstance>(null);
+  const backgroundColor = IOS.bg;
 
   useEffect(() => {
     const reduced = motion.current;
@@ -66,9 +69,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
       importantForAccessibility={signedIn ? 'no-hide-descendants' : 'auto'} aria-hidden={signedIn}
       style={[StyleSheet.absoluteFill, { opacity: signedIn ? progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : 1,
         transform: [{ translateY: signedIn ? progress.interpolate({ inputRange: [0, 1], outputRange: [0, -14] }) : 0 }] }]}>
-      <LoginScreen locked={locked.current} revealed={!intro} />
+      <LoginScreen locked={locked.current} entrance={landing} travel={travel} logoRef={loginLogo} logoVisible={introDone} />
     </Animated.View> : null}
-    {intro ? <BrandIntro ready={auth.phase !== 'checking'} onComplete={() => setIntro(false)} /> : null}
+    {!introDone ? <BrandIntro ready={auth.phase !== 'checking'} target={loginLogo} landing={landing} onDepart={setTravel}
+      onComplete={() => { landing.setValue(1); setIntroDone(true); }} /> : null}
     {auth.privateScreen ? <View testID="privacy-screen" pointerEvents="auto" style={[cover, StyleSheet.absoluteFill]}><BrandLogo size={84} /></View> : null}
   </View>;
 }

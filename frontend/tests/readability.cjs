@@ -58,7 +58,7 @@ let browser,page;
   await page.getByRole('button',{name:'Xem toàn bộ mô tả',exact:true}).click();
   assert((await body.boundingBox()).height>before.height,'Full description is readable');
   await page.getByRole('button',{name:'Thu gọn mô tả',exact:true}).click();
-  const action=page.getByRole('button',{name:'Đăng sản phẩm lên UTech Official',exact:true});await action.scrollIntoViewIfNeeded();
+  const action=page.getByRole('button',{name:'Đăng sản phẩm lên gian hàng',exact:true});await action.scrollIntoViewIfNeeded();
   const box=await action.boundingBox();assert(box.width>=44&&box.height>=48);
   await page.screenshot({path:path.join(output,`draft-${width}.png`)});
  }
@@ -70,7 +70,7 @@ let browser,page;
   historyRequested=true;await new Promise(r=>setTimeout(r,1000));
   await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{data:{id:conversation,turns:[{message:'Hội thoại cũ',response:{...answer,answer:'OLD_CONVERSATION_SHOULD_NOT_RETURN'},created_at:draft.created_at}]}}});
  });
- await page.getByRole('button',{name:'Đăng sản phẩm lên UTech Official',exact:true}).click();
+ await page.getByRole('button',{name:'Đăng sản phẩm lên gian hàng',exact:true}).click();
  await page.waitForFunction(()=>true);while(!historyRequested)await new Promise(r=>setTimeout(r,20));
  await page.getByRole('button',{name:'Tạo cuộc trò chuyện mới',exact:true}).click();
  await new Promise(r=>setTimeout(r,1300));

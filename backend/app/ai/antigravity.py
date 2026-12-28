@@ -23,11 +23,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from app.ai.advisor_contracts import AdviceExtraction, AdvicePreparation
 from app.ai.client import (
-    ADVISOR_SYSTEM_PROMPT, CLASSIFIER_SYSTEM_PROMPT,
-    LISTING_SYSTEM_PROMPT, response_prompt,
+    ADVISOR_SYSTEM_PROMPT, CLASSIFIER_SYSTEM_PROMPT, TRANSLATE_SYSTEM_PROMPT,
+    LISTING_SYSTEM_PROMPT, response_prompt, translation_payload,
 )
 from app.ai.context import bounded_history
-from app.ai.contracts import AIProviderError, ClassificationResult, ModelCommand, ParsedCommand, ProviderHealth
+from app.ai.contracts import AIProviderError, ClassificationResult, ModelCommand, ParsedCommand, ProviderHealth, Translation
 from app.ai.listing_contracts import ListingCopy, listing_validation_context
 from app.ai.money import money_hints
 from app.ai.text import assistant_text
@@ -286,6 +286,10 @@ class AntigravityClient:
             'current_message': message, 'history': bounded_history(history, turns=16),
             'memory': context, 'shop_facts': facts, 'money_interpretations': money_hints(message),
         }, AdvicePreparation)
+
+    async def translate(self, text, *, target, previous=None, correction=None):
+        return (await self._structured(TRANSLATE_SYSTEM_PROMPT,
+            translation_payload(text, target, previous, correction), Translation)).text
 
     async def _structured(self, system, payload, schema, *, images=None, context=None):
         payload = dict(payload)

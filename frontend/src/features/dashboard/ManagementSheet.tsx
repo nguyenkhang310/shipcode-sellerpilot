@@ -1,28 +1,45 @@
-import { dockContentInset } from '../../components/layout/dockGeometry';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL, ApiError } from '../../api/client';
-import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
 import { getProducts } from '../../api/sellerPilot';
 import { ManagementData, StoreProduct } from '../../api/types';
+import { KeyboardFrame } from '../../components/layout/KeyboardFrame';
+import { useBottomInset, useNarrowLayout, useWideLayout } from '../../components/layout/useLayout';
+import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
+import { SectionHead } from '../../components/ui/SectionHead';
+import { Tap } from '../../components/ui/Tap';
+import type { AskQuestion } from '../assistant/question';
+import { useI18n } from '../../i18n/LanguageProvider';
+import { LanguageSettings } from '../../i18n/LanguageSettings';
 import { useTheme } from '../../theme/ThemeProvider';
-import { ManagementRoute, money, count } from './DashboardScreen';
+import { LiveVoiceSettings } from '../assistant/live/preferences';
+import { SecuritySettings } from '../auth/SecuritySettings';
+import type { ManagementRoute } from './DashboardScreen';
 import { OrdersPanel } from './OrdersPanel';
 import { ProductEditor } from './ProductEditor';
-import { SecuritySettings } from '../auth/SecuritySettings';
-import { LiveVoiceSettings } from '../assistant/live/preferences';
 
-const labels: Record<string, string> = { pending: 'Chờ xác nhận', paid: 'Chờ lấy hàng', shipped: 'Đang giao', delivered: 'Đã giao', cancelled: 'Đã hủy', returned: 'Đã hoàn hàng', active: 'Đang bán', draft: 'Bản nháp', archived: 'Đã ẩn' };
+const PRODUCT_STATES = { active: 'Đang bán', draft: 'Bản nháp', archived: 'Đã ẩn' } as const;
+const TITLES = { products: 'Sản phẩm', orders: 'Đơn hàng', inventory: 'Hàng sắp hết', tasks: 'Việc cần xử lý', settings: 'Shop' } as const;
+const STORE_LINKS = [
+  ['storefront-outline', 'Kênh người bán', '/seller'],
+  ['chatbubble-ellipses-outline', 'Tin nhắn khách hàng', '/seller/inbox'],
+  ['star-outline', 'Đánh giá', '/seller/reviews'],
+  ['ticket-outline', 'Mã giảm giá', '/seller/marketing'],
+] as const;
+
 export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, darkMode, onDarkMode, onRefresh, embedded = false, active = true, connectionError = '', refreshing = false, revision = 0 }: {
   route: ManagementRoute | null; onClose: () => void; onOpen: (route: ManagementRoute) => void;
-  data: ManagementData | null; onAsk: (message: string) => void; onStore: (path: string) => void;
+  data: ManagementData | null; onAsk: AskQuestion; onStore: (path: string) => void;
   darkMode: boolean; onDarkMode: (dark: boolean) => void; onRefresh: () => void;
   embedded?: boolean; active?: boolean; connectionError?: string; refreshing?: boolean; revision?: number;
 }) {
-  const { ui, IOS, BRAND, isDark } = useTheme();
+  const { ui, IOS, BRAND } = useTheme();
+  const { t, tr, count, money, time } = useI18n();
   const insets = useSafeAreaInsets();
+  const desktop = useWideLayout(), narrow = useNarrowLayout(), bottomInset = useBottomInset();
+  const wide = desktop && embedded, dialog = desktop && !embedded;
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [items, setItems] = useState<StoreProduct[]>([]);
@@ -42,7 +59,7 @@ export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, 
       setItems(previous => offset ? [...previous, ...result.data.items.filter(item => !previous.some(old => old.id === item.id))] : result.data.items);
       setTotal(result.data.total);
       lastLoaded.current = { key: loadKey, at: Date.now() };
-    } catch (e) { if (!request.signal.aborted) { lastLoaded.current = null; setError(e instanceof ApiError ? e.message : 'Chưa kết nối được shop. Vui lòng thử lại.'); } }
+    } catch (e) { if (!request.signal.aborted) { lastLoaded.current = null; setError(e instanceof ApiError ? e.message : t('Chưa kết nối được shop. Vui lòng thử lại.')); } }
     finally { if (!request.signal.aborted) setLoading(false); }
   };
   useEffect(() => { setQuery(''); setItems([]); setTotal(0); setError(''); lastLoaded.current = null; }, [route]);
@@ -57,46 +74,94 @@ export function ManagementSheet({ route, onClose, onOpen, data, onAsk, onStore, 
     const timer = setTimeout(() => { void load(0); }, query ? 250 : 0);
     return () => { clearTimeout(timer); controller.current?.abort(); };
   }, [route, query, retry, revision, active, embedded, loadKey]);
-  const title = route ? { products: 'Sản phẩm', orders: 'Đơn hàng', inventory: 'Hàng sắp hết', tasks: 'Việc cần xử lý', settings: 'Shop' }[route.kind] : '';
   const isList = route && ['products', 'inventory'].includes(route.kind);
-  const content = <View accessibilityViewIsModal={!embedded} style={embedded ? { flex: 1 } : [ui.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>{!embedded ? <View style={ui.sheetHandle} /> : null}<View style={[ui.sheetHeader, { flexWrap: 'nowrap' }]}><Text accessibilityRole="header" style={[embedded ? ui.title : ui.sheetTitle, { flex: 1, minWidth: 0 }]}>{title}</Text>{!embedded ? <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={onClose} style={ui.circleButton}><Ionicons name="close" size={21} color={IOS.label} /></Pressable> : route?.kind === 'products' ? <Pressable accessibilityRole="button" accessibilityLabel="Đăng sản phẩm mới" onPress={() => onAsk('Đăng sản phẩm mới lên shop, giúp mình soạn tiêu đề và mô tả.')} style={[ui.circleButton, { borderRadius: 14, backgroundColor: isDark ? '#9EB9DC' : '#0B1F3F' }]}><Ionicons name="add" size={25} color={isDark ? '#0B1F3F' : '#FFF'} /></Pressable> : null}</View>
-        {isList ? <View style={ui.search}><Ionicons name="search" size={19} color={IOS.secondary} /><TextInput accessibilityLabel={'Tìm sản phẩm'} style={ui.searchInput} value={query} onChangeText={setQuery} placeholder={'Tên sản phẩm hoặc SKU'} placeholderTextColor={IOS.secondary} autoCorrect={false} maxLength={200} returnKeyType="search" />{query ? <Pressable accessibilityRole="button" accessibilityLabel="Xóa tìm kiếm sản phẩm" onPress={() => setQuery('')} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="close-circle" size={19} color={IOS.secondary} /></Pressable> : null}</View> : null}
-        {route?.kind === 'orders' ? <OrdersPanel revision={revision} initialStatus={route.status} embedded={embedded} active={active} onStore={onStore} onChanged={onRefresh} /> : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.sheetScroll, embedded && { paddingBottom: dockContentInset(insets.bottom) }]} showsVerticalScrollIndicator={false}>
-          {error ? <View style={ui.errorCard}><Text style={ui.error}>{error}</Text><Pressable accessibilityRole="button" style={ui.secondaryButton} onPress={() => setRetry(value => value + 1)}><Text style={ui.secondaryText}>Thử lại</Text></Pressable></View> : null}
-          {isList ? <><Text style={[ui.caption, { marginBottom: 14 }]}>{loading && !items.length ? 'Đang tải dữ liệu…' : total + ' sản phẩm'}</Text>{items.map(item => <View key={item.id} testID={'product-card-' + item.id} style={ui.listCard}>
-            <View style={ui.row}><ProductThumbnail uri={item.image_url} size={68} radius={14} label={'Ảnh ' + item.name} /><View style={ui.grow}><Text numberOfLines={2} style={ui.productName}>{item.name}</Text><Text style={ui.productPrice}>{money(item.price_vnd)}</Text></View></View>
-            <Text selectable style={[ui.productMeta, { fontSize: 12, letterSpacing: .25 }]}>SKU {item.sku}</Text><View style={[ui.between, { flexWrap: 'wrap', gap: 8 }]}><Text style={[ui.caption, { flexShrink: 1 }, item.stock <= 5 && { color: isDark ? '#EAC88E' : '#976323' }]}>{item.stock <= 5 ? 'Kho thấp · ' : 'Kho '}{count(item.stock)} · {count(item.sold_count)} đã bán</Text><View style={[ui.pill, item.status === 'active' && { backgroundColor: isDark ? '#1D362C' : '#ECF6EF' }]}><Text style={[ui.pillText, item.status === 'active' && { color: isDark ? '#99D3AD' : '#32784C' }]}>{labels[item.status] || item.status}</Text></View></View>
-            <View style={[ui.row, { gap: 9 }]}><Pressable accessibilityRole="button" accessibilityLabel={'Soạn bản chỉnh sửa cho ' + item.name} onPress={() => { onClose(); onAsk('Tối ưu tiêu đề và mô tả SKU ' + item.sku + ' cho rõ ràng hơn. Giữ nguyên thông số, không thêm tính năng chưa có.'); }} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8 }]}><Text style={[ui.secondaryText, { fontSize: 13 }]}>Gợi ý nội dung</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={'Chỉnh sửa thủ công ' + item.name} onPress={() => setEditingId(item.id)} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8, gap: 5, backgroundColor: BRAND.orangeSoft }]}><Ionicons name="create-outline" size={18} color={BRAND.orangeInk} /><Text style={[ui.secondaryText, { color: BRAND.orangeInk, fontSize: 13 }]}>Chỉnh sửa</Text></Pressable></View>
-          </View>)}
-            {loading ? <ActivityIndicator color={BRAND.navy} style={{ margin: 20 }} /> : !items.length && !error ? <Text style={[ui.loadingText, { paddingVertical: 40 }]}>Không tìm thấy kết quả</Text> : null}
-            {!loading && items.length < total ? <Pressable accessibilityRole="button" onPress={() => void load(items.length)} style={ui.secondaryButton}><Text style={ui.secondaryText}>Xem thêm</Text></Pressable> : null}
-          </> : null}
-          {route?.kind === 'tasks' ? <>{([
-            ['Đơn chờ xác nhận', data?.tasks.pending_orders, () => onOpen({ kind: 'orders', status: 'pending' })],
-            ['Đơn chờ lấy hàng', data?.tasks.packing_orders, () => onOpen({ kind: 'orders', status: 'paid' })],
-            ['Đơn đang giao', data?.tasks.shipping_orders, () => onOpen({ kind: 'orders', status: 'shipped' })],
-            ['Sản phẩm sắp hết', data?.tasks.low_stock_products, () => onOpen({ kind: 'inventory' })],
-            ['Đánh giá chưa phản hồi', data?.tasks.unanswered_reviews, () => onStore('/seller/reviews?unanswered=1')],
-          ] as const).map(([label, value, action]) => <Pressable key={label} accessibilityRole="button" onPress={action} style={[ui.listCard, ui.between]}><Text style={[ui.productName, ui.grow]}>{label}</Text><Text style={ui.taskCount}>{value ?? '—'}</Text><Ionicons name="chevron-forward" size={17} color={IOS.tertiary} /></Pressable>)}</> : null}
-          {route?.kind === 'settings' ? <>
-            <SecuritySettings />
-            <LiveVoiceSettings />
-            <View style={ui.listCard}><Text style={ui.listTitle}>{data?.shop.name || 'Chưa kết nối shop'}</Text><View style={ui.row}><View style={[ui.dot, (!data || Boolean(connectionError)) && { backgroundColor: IOS.tertiary }]} /><Text style={ui.caption}>{connectionError ? 'Chưa đồng bộ được dữ liệu mới' : refreshing ? 'Đang đồng bộ…' : data ? 'Đã kết nối shop nội bộ' : 'Chưa kết nối'}</Text></View><Text style={ui.caption}>{data?.shop.location || 'SellerPilot · by ShipCode'}</Text><Pressable accessibilityRole="button" onPress={() => onStore('/shop/' + (data?.shop.slug || 'utech-official'))} style={ui.secondaryButton}><Text style={ui.secondaryText}>Mở gian hàng</Text><Ionicons name="open-outline" size={16} color={BRAND.navy} /></Pressable></View>
-            <View style={[ui.listCard, ui.between]}><View style={ui.row}><Ionicons name="moon-outline" size={21} color={BRAND.navy} /><Text style={ui.productName}>Giao diện tối</Text></View><Switch accessibilityLabel="Giao diện tối" value={darkMode} onValueChange={onDarkMode} trackColor={{ true: BRAND.orange, false: isDark ? '#454A54' : '#D2D8E1' }} /></View>
-            <View style={ui.grouped}>{([
-              ['storefront-outline', 'Kênh người bán', '/seller'],
-              ['chatbubble-ellipses-outline', 'Tin nhắn khách hàng', '/seller/inbox'],
-              ['star-outline', 'Đánh giá', '/seller/reviews'],
-              ['ticket-outline', 'Mã giảm giá', '/seller/marketing'],
-            ] as const).map(([icon, label, path], index) => <View key={path}>{index ? <View style={ui.separator} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => onStore(path)} style={ui.task}><Ionicons name={icon} size={21} color={BRAND.navy} /><Text style={ui.taskTitle}>{label}</Text><Ionicons name="chevron-forward" size={16} color={IOS.secondary} /></Pressable></View>)}</View>
-            {connectionError ? <View style={ui.errorCard}><Text style={ui.error}>{connectionError}</Text></View> : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Đồng bộ dữ liệu" disabled={refreshing} onPress={onRefresh} style={[ui.secondaryButton, { marginTop: 18 }]}><Ionicons name="refresh-outline" size={18} color={BRAND.navy} />{refreshing ? <ActivityIndicator color={BRAND.navy} /> : null}<Text style={ui.secondaryText}>{refreshing ? 'Đang đồng bộ…' : 'Đồng bộ dữ liệu'}</Text></Pressable>
-            {data ? <Text style={[ui.caption, { marginTop: 12 }]}>Cập nhật {new Date(data.updated_at).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })}</Text> : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Thông tin kết nối" accessibilityState={{ expanded: connectionOpen }} onPress={() => setConnectionOpen(value => !value)} style={[ui.task, { paddingHorizontal: 0 }]}><Text style={[ui.caption, ui.grow]}>Thông tin kết nối</Text><Ionicons name={connectionOpen ? 'chevron-up' : 'chevron-down'} size={16} color={IOS.secondary} /></Pressable>{connectionOpen ? <Text selectable style={ui.caption}>{API_URL}</Text> : null}
+  const chevron = <Ionicons name="chevron-forward" size={16} color={IOS.tertiary} />;
+  const productCard = (item: StoreProduct) => {
+    const low = item.stock <= 5, selling = item.status === 'active';
+    return <View key={item.id} testID={'product-card-' + item.id} style={[ui.listCard, wide && s.column]}>
+      <View style={[ui.row, { gap: 14, alignItems: 'flex-start' }]}><ProductThumbnail uri={item.image_url} size={76} radius={18} label={t('Ảnh {name}', { name: item.name })} />
+        <View style={[ui.grow, { gap: 3 }]}><Text numberOfLines={2} style={ui.productName}>{item.name}</Text><Text style={ui.productPrice}>{money(item.price_vnd)}</Text>
+          <Text selectable numberOfLines={1} style={[ui.caption, { fontSize: 13 }]}>SKU {item.sku}</Text></View></View>
+      <View style={[ui.between, { flexWrap: 'wrap', gap: 8 }]}>
+        <Text style={[ui.caption, { flexShrink: 1 }, low && { color: IOS.amber, fontWeight: '600' }]}>{t(low ? 'Kho thấp · {stock}' : 'Kho {stock}', { stock: count(item.stock) })}<Text style={[ui.caption, { fontWeight: '400' }]}> · {t('{count} đã bán', { count: count(item.sold_count) })}</Text></Text>
+        <View style={[ui.pill, selling && { backgroundColor: IOS.greenSoft }]}><Text style={[ui.pillText, selling && { color: IOS.green }]}>{item.status in PRODUCT_STATES ? t(PRODUCT_STATES[item.status as keyof typeof PRODUCT_STATES]) : item.status}</Text></View>
+      </View>
+      <View style={[ui.row, { gap: 10 }]}>
+        <Tap accessibilityRole="button" accessibilityLabel={t('Soạn bản chỉnh sửa cho {name}', { name: item.name })} onPress={() => { onClose(); onAsk('Tối ưu tiêu đề và mô tả SKU {sku} cho rõ ràng hơn. Giữ nguyên thông số, không thêm tính năng chưa có.', { sku: item.sku }); }} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: narrow ? 4 : 8 }]}><Text style={[ui.secondaryText, narrow && { fontSize: 14 }]}>{t('Gợi ý nội dung')}</Text></Tap>
+        <Tap accessibilityRole="button" accessibilityLabel={t('Chỉnh sửa thủ công {name}', { name: item.name })} onPress={() => setEditingId(item.id)} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8, backgroundColor: BRAND.orangeSoft }]}><Text style={[ui.secondaryText, { color: BRAND.orangeInk }, narrow && { fontSize: 14 }]}>{t('Chỉnh sửa')}</Text></Tap>
+      </View>
+    </View>;
+  };
+  const tasks = [
+    ['time-outline', 'Đơn chờ xác nhận', data?.tasks.pending_orders, () => onOpen({ kind: 'orders', status: 'pending' })],
+    ['cube-outline', 'Đơn chờ lấy hàng', data?.tasks.packing_orders, () => onOpen({ kind: 'orders', status: 'paid' })],
+    ['car-outline', 'Đơn đang giao', data?.tasks.shipping_orders, () => onOpen({ kind: 'orders', status: 'shipped' })],
+    ['archive-outline', 'Sản phẩm sắp hết', data?.tasks.low_stock_products, () => onOpen({ kind: 'inventory' })],
+    ['star-outline', 'Đánh giá chưa phản hồi', data?.tasks.unanswered_reviews, () => onStore('/seller/reviews?unanswered=1')],
+  ] as const;
+  const connected = Boolean(data) && !connectionError;
 
-          </> : null}
-        </ScrollView>}
-        <ProductEditor id={editingId} onClose={() => setEditingId(null)} onUpdated={() => { setRetry(value => value + 1); onRefresh(); }} />
-      </View>;
-  return embedded ? content : <Modal visible={Boolean(route)} transparent animationType="slide" onRequestClose={onClose}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={ui.modalOverlay}><Pressable accessibilityRole="button" accessibilityLabel="Đóng bảng quản lý" style={{ position: 'absolute', inset: 0 }} onPress={onClose} />{content}</KeyboardAvoidingView></Modal>;
+  // One column on phones; on a desktop the display settings sit beside the shop's own.
+  const displaySettings = <>
+    <SectionHead title={t('Giao diện và ngôn ngữ')} style={wide && { marginTop: 0 }} />
+    <View style={ui.listCard}>
+      <LanguageSettings />
+      <View style={[ui.between, s.switchRow, { borderColor: IOS.separator }]}><Text style={ui.productName}>{t('Giao diện tối')}</Text><Switch accessibilityLabel={t('Giao diện tối')} value={darkMode} onValueChange={onDarkMode} trackColor={{ true: BRAND.orange, false: IOS.fill }} /></View>
+    </View>
+    <LiveVoiceSettings />
+  </>;
+  const storeSettings = <>
+    <SectionHead title={t('Quản lý gian hàng')} />
+    <View style={ui.grouped}>{STORE_LINKS.map(([icon, label, path], index) => <View key={path}>{index ? <View style={ui.separator} /> : null}<Tap accessibilityRole="button" accessibilityLabel={t(label)} onPress={() => onStore(path)} style={ui.menuRow}><Ionicons name={icon} size={22} color={IOS.secondary} /><Text style={ui.menuText}>{t(label)}</Text>{chevron}</Tap></View>)}</View>
+    <SectionHead title={t('Tài khoản & bảo mật')} />
+    <SecuritySettings />
+    <Tap accessibilityRole="button" accessibilityLabel={t('Thông tin kết nối')} accessibilityState={{ expanded: connectionOpen }} onPress={() => setConnectionOpen(value => !value)} style={[ui.between, { minHeight: 48, paddingHorizontal: 6 }]}><Text style={ui.caption}>{t('Thông tin kết nối')}</Text><Ionicons name={connectionOpen ? 'chevron-up' : 'chevron-down'} size={16} color={IOS.secondary} /></Tap>
+    {connectionOpen ? <Text selectable style={[ui.caption, { paddingHorizontal: 6 }]}>{API_URL}</Text> : null}
+  </>;
+
+  const content = <View accessibilityViewIsModal={!embedded} style={embedded ? { flex: 1 } : [ui.sheet, { paddingBottom: Math.max(insets.bottom, 16) }, dialog && ui.dialog]}>
+    {!embedded && route ? <>{dialog ? null : <View style={ui.sheetHandle} />}<View style={ui.sheetHeader}><Text accessibilityRole="header" style={[ui.sheetTitle, ui.grow]}>{t(TITLES[route.kind])}</Text>
+      <Tap accessibilityRole="button" accessibilityLabel={t('Đóng')} onPress={onClose} style={ui.sheetClose}><Ionicons name="close" size={21} color={IOS.label} /></Tap></View></> : null}
+    {isList ? <View style={wide && s.wide}><View style={[ui.search, wide && { marginHorizontal: 0 }]}><Ionicons name="search" size={19} color={IOS.secondary} /><TextInput accessibilityLabel={t('Tìm sản phẩm')} style={ui.searchInput} value={query} onChangeText={setQuery} placeholder={t('Tên sản phẩm hoặc SKU')} placeholderTextColor={IOS.secondary} autoCorrect={false} maxLength={200} returnKeyType="search" />
+      {query ? <Tap accessibilityRole="button" accessibilityLabel={t('Xóa tìm kiếm sản phẩm')} onPress={() => setQuery('')} style={ui.circleButton}><Ionicons name="close-circle" size={20} color={IOS.tertiary} /></Tap> : null}</View></View> : null}
+    {route?.kind === 'orders' ? <OrdersPanel revision={revision} initialStatus={route.status} embedded={embedded} active={active} onStore={onStore} onChanged={onRefresh} /> : <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[ui.sheetScroll, embedded && { paddingTop: isList ? 0 : 6, paddingBottom: bottomInset }, wide && s.wide]} showsVerticalScrollIndicator={false}>
+      {error ? <View style={ui.errorCard}><Text style={ui.error}>{tr(error)}</Text><Tap accessibilityRole="button" style={ui.secondaryButton} onPress={() => setRetry(value => value + 1)}><Text style={ui.secondaryText}>{t('Thử lại')}</Text></Tap></View> : null}
+      {isList ? <><Text style={[ui.caption, { marginBottom: 10, marginLeft: 6 }]}>{loading && !items.length ? t('Đang tải dữ liệu…') : t('{count} sản phẩm', { count: count(total) })}</Text>
+        <View style={wide && s.grid}>{items.map(productCard)}</View>
+        {loading ? <ActivityIndicator color={BRAND.orangeInk} style={{ margin: 20 }} /> : !items.length && !error ? <View style={ui.center}><Ionicons name="cube-outline" size={36} color={IOS.tertiary} /><Text style={ui.loadingText}>{t('Không tìm thấy kết quả')}</Text></View> : null}
+        {!loading && items.length < total ? <Tap accessibilityRole="button" onPress={() => void load(items.length)} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Xem thêm')}</Text></Tap> : null}
+      </> : null}
+      {route?.kind === 'tasks' ? <View style={ui.grouped}>{tasks.map(([icon, label, value, action], index) => <View key={label}>{index ? <View style={ui.separator} /> : null}
+        <Tap accessibilityRole="button" onPress={action} style={[ui.menuRow, { minHeight: 62 }]}><Ionicons name={icon} size={22} color={value ? BRAND.orangeInk : IOS.secondary} /><Text style={ui.menuText}>{t(label)}</Text><Text style={[ui.orderAmount, !value && { color: IOS.secondary, fontWeight: '400' }]}>{value === undefined ? '—' : count(value)}</Text>{chevron}</Tap></View>)}</View> : null}
+      {route?.kind === 'settings' ? <View style={wide && s.columns}>
+        <View style={wide && s.half}>
+          <View style={ui.listCard}>
+            <View style={ui.row}><View style={[ui.iconTile, { width: 48, height: 48, borderRadius: 16, backgroundColor: BRAND.orangeSoft }]}><Ionicons name="storefront-outline" size={23} color={BRAND.orangeInk} /></View>
+              <View style={ui.grow}><Text style={ui.listTitle}>{data?.shop.name || t('Chưa kết nối shop')}</Text>
+                <View style={[ui.row, { gap: 7 }]}><View style={[ui.dot, !connected && { backgroundColor: connectionError ? IOS.red : IOS.tertiary }]} /><Text style={[ui.caption, { flexShrink: 1 }]}>{connectionError ? t('Chưa đồng bộ được dữ liệu mới') : refreshing ? t('Đang đồng bộ…') : data ? t('Đã kết nối shop nội bộ') : t('Chưa kết nối')}</Text></View></View></View>
+            {data ? <Text style={ui.caption}>{[data.shop.location, t('Cập nhật {time}', { time: time(data.updated_at) })].filter(Boolean).join(' · ')}</Text> : null}
+            {connectionError ? <Text accessibilityRole="alert" style={ui.error}>{tr(connectionError)}</Text> : null}
+            <View style={[ui.row, { gap: 10 }]}>
+              <Tap accessibilityRole="button" accessibilityLabel={t('Đồng bộ dữ liệu')} disabled={refreshing} onPress={onRefresh} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8 }]}>{refreshing ? <ActivityIndicator color={IOS.label} /> : <Text style={ui.secondaryText}>{t('Đồng bộ')}</Text>}</Tap>
+              <Tap accessibilityRole="button" onPress={() => onStore('/shop/' + (data?.shop.slug || 'utech-official'))} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8 }]}><Text style={ui.secondaryText}>{t('Mở gian hàng')}</Text></Tap>
+            </View>
+          </View>
+          {wide ? storeSettings : null}
+        </View>
+        <View style={wide && s.half}>{displaySettings}</View>
+        {wide ? null : storeSettings}
+      </View> : null}
+    </ScrollView>}
+    <ProductEditor id={editingId} onClose={() => setEditingId(null)} onUpdated={() => { setRetry(value => value + 1); onRefresh(); }} />
+  </View>;
+  return embedded ? content : <Modal visible={Boolean(route)} transparent animationType={dialog ? 'fade' : 'slide'} onRequestClose={onClose}><KeyboardFrame style={[ui.modalOverlay, dialog && ui.dialogOverlay]}><Pressable accessibilityRole="button" accessibilityLabel={t('Đóng bảng quản lý')} style={StyleSheet.absoluteFill} onPress={onClose} />{content}</KeyboardFrame></Modal>;
 }
+
+const s = StyleSheet.create({
+  wide: { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: 32 },
+  columns: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
+  half: { flex: 1, minWidth: 0 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
+  column: { flexGrow: 1, flexBasis: 340, maxWidth: 548, marginBottom: 0 },
+  switchRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
+});

@@ -1,7 +1,7 @@
 import { ChatData, ChatReport, ConversationDetail } from '../../api/types';
 import { productDraftImageUrl } from '../../api/sellerPilot';
 import type { LiveShopResult } from './live/LiveConversation';
-import type { LiveLanguage } from './live/locale';
+import { isAppLanguage, type AppLanguage } from '../../i18n/languages';
 import { liveMessageKey, type LiveCaption } from './live/timeline';
 
 export type Message = {
@@ -44,6 +44,13 @@ export function chatTimeline(saved: Message[], captions: LiveCaption[], results:
   })];
 }
 
+/** Shown instead of the figures when the report card below already lists them. */
+const REPORT_INTRO: Record<AppLanguage, string> = {
+  vi: 'Mình đã tổng hợp kết quả bán hàng trong kỳ bạn hỏi.',
+  en: 'Here’s how your shop performed during this period.',
+  zh: '以下是您所问时段的店铺经营情况。',
+};
+
 function reportKey(report: ChatReport) {
   // Repeated tool calls can refresh a snapshot during a single turn.
   return JSON.stringify([report.title, report.subtitle, report.metrics.map(metric => [metric.label, metric.unit]),
@@ -53,16 +60,15 @@ function reportKey(report: ChatReport) {
 export function assistantContent(message: Message) {
   const response = message.response;
   const results = message.liveResults ?? liveShopResults(response);
-  const reports = new Map<string, { key: string; report: ChatReport; language?: LiveLanguage }>();
-  const responseLanguage = response?.facts?.live_language === 'en' ? 'en' : undefined;
+  const reports = new Map<string, { key: string; report: ChatReport }>();
   if (response?.report) {
     const key = reportKey(response.report);
-    reports.set(key, { key, report: response.report, language: responseLanguage });
+    reports.set(key, { key, report: response.report });
   }
   for (const result of results) {
     if (!result.report) continue;
     const key = reportKey(result.report);
-    reports.set(key, { key, report: result.report, language: result.language ?? responseLanguage });
+    reports.set(key, { key, report: result.report });
   }
   const summaryResult = results.findLast(result => result.report && result.sales_context);
   const sales = summaryResult?.sales_context ?? response?.facts;
@@ -75,10 +81,8 @@ export function assistantContent(message: Message) {
   const knownSummary = summaryResult || (response?.tool === 'get_shop_summary' && response.provider === 'deterministic_parser');
   const compactSummary = !verifiedSales && knownSummary && reports.size === 1 && !sales?.sales_metric && !sales?.compare_yesterday
     && !detailed.length && !preferences?.response_style;
-  const text = compactSummary
-    ? summaryResult?.language === 'en' ? 'Here’s how your shop performed during this period.'
-      : 'Mình đã tổng hợp kết quả bán hàng trong kỳ bạn hỏi.'
-    : originalText;
+  const spoken = summaryResult?.language ?? response?.facts?.live_language ?? response?.facts?.language;
+  const text = compactSummary ? REPORT_INTRO[isAppLanguage(spoken) ? spoken : 'vi'] : originalText;
   return { text, originalText, details: [...new Set(detailed.filter(answer => answer.trim() !== originalText))],
     reports: [...reports.values()], results };
 }

@@ -4,6 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.integrations.product_edits import editable_product
+from app.integrations.product_management import product_detail
 from app.integrations.ute_mall import ShopItemNotFoundError, StaleShopPriceError, UTEMallRepository
 from app.models.action import ActionAudit, ActionProposal
 
@@ -27,7 +29,12 @@ def create_price_proposal(
     sku: str,
     new_price_vnd: int,
 ) -> ActionProposal:
-    item = shop.get_item_by_sku(sku)
+    item = editable_product(shop, sku)
+    if product_detail(shop, item['product_id'])['status'] == 'archived':
+        raise ProposalConflictError('Sản phẩm đã được xóa khỏi gian hàng.')
+    if item['target_kind'] == 'product' and item['variant_count']:
+        # Buyers pay the variant's price, so changing only the parent would do nothing.
+        raise ProposalConflictError('Sản phẩm có phân loại. Bạn chọn SKU phân loại cụ thể để sửa giá nhé.')
     if item["price_vnd"] == new_price_vnd:
         raise PriceUnchangedError("New price matches the current price")
     proposal = ActionProposal(
@@ -69,7 +76,7 @@ def confirm_price_proposal(
     if proposal.status == "approved":
         return proposal, True
     if proposal.status not in {"pending", "executing"}:
-        raise ProposalConflictError(f"Proposal is already {proposal.status}")
+        raise ProposalConflictError("Đề xuất này đã được xử lý trước đó.")
 
     if proposal.status == "executing":
         current_item = shop.get_item_by_sku(proposal.sku)
@@ -78,7 +85,7 @@ def confirm_price_proposal(
             return _finalize_approved(session, proposal, idempotent=True)
         if current_price != proposal.old_price_vnd:
             _mark_conflict(session, proposal, current_price)
-            raise ProposalConflictError("Product price changed; create a new proposal")
+            raise ProposalConflictError("Giá sản phẩm vừa thay đổi. Hãy tạo đề xuất mới trước khi xác nhận.")
     else:
         proposal.status = "executing"
         session.commit()
@@ -91,11 +98,14 @@ def confirm_price_proposal(
             expected_price_vnd=proposal.old_price_vnd,
             new_price_vnd=proposal.new_price_vnd,
         )
+    except ShopItemNotFoundError as error:  # Removed from the shop after the proposal was made.
+        _mark_conflict(session, proposal, None)
+        raise ProposalConflictError('Sản phẩm đã được xóa khỏi gian hàng.') from error
     except StaleShopPriceError as error:
         if error.current_price_vnd == proposal.new_price_vnd:
             return _finalize_approved(session, proposal, idempotent=True)
         _mark_conflict(session, proposal, error.current_price_vnd)
-        raise ProposalConflictError("Product price changed; create a new proposal") from error
+        raise ProposalConflictError("Giá sản phẩm vừa thay đổi. Hãy tạo đề xuất mới trước khi xác nhận.") from error
 
     return _finalize_approved(session, proposal, idempotent=False)
 
@@ -134,9 +144,9 @@ def _finalize_approved(
     return proposal, idempotent
 
 
-def _mark_conflict(session: Session, proposal: ActionProposal, current_price_vnd: int) -> None:
+def _mark_conflict(session: Session, proposal: ActionProposal, current_price_vnd: int | None) -> None:
     proposal.status = "conflict"
-    proposal.failure_reason = f"current_price_vnd={current_price_vnd}"
+    proposal.failure_reason = "archived" if current_price_vnd is None else f"current_price_vnd={current_price_vnd}"
     proposal.decided_at = datetime.utcnow()
     session.commit()
 
@@ -146,7 +156,7 @@ def reject_price_proposal(session: Session, shop: UTEMallRepository, proposal_id
     if proposal.status == "rejected":
         return proposal, True
     if proposal.status != "pending":
-        raise ProposalConflictError(f"Proposal is already {proposal.status}")
+        raise ProposalConflictError("Đề xuất này đã được xử lý trước đó.")
     proposal.status = "rejected"
     proposal.decided_at = datetime.utcnow()
     session.commit()

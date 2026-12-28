@@ -3,12 +3,13 @@ const {readFileSync, statSync} = require('node:fs');
 const {join} = require('node:path');
 const {test} = require('node:test');
 const ts = require('typescript');
+const {languages, useI18n} = require('./i18n-fixture.cjs');
 
 function load(file, stubs = {}) {
   const directory = join(__dirname, '../src/features/assistant/live');
   const source = readFileSync(join(directory, file), 'utf8');
   const {outputText} = ts.transpileModule(source, {
-    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022},
+    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX},
   });
   const exports = {};
   new Function('exports', 'require', outputText)(exports, asset => {
@@ -21,9 +22,9 @@ function load(file, stubs = {}) {
 }
 const voice = load('voiceTurn.ts');
 const audioTypes = load('audioTypes.ts');
-const {replyClipBytes, ReplyVolume, REPLY_SAMPLE_RATE} = audioTypes;
-const {parseLivePreferences, liveErrorMessage} = load('locale.ts');
-const {GreetingRotation, LIVE_GREETINGS} = load('greetings.ts');
+const {ReplyVolume, REPLY_SAMPLE_RATE, voiceEnvelope, envelopeAt} = audioTypes;
+const {parseLivePreferences} = load('locale.ts', {'../../../i18n/languages': languages});
+const greetings = load('greetings.ts');
 const {upsertCaption} = load('timeline.ts');
 
 test('partial, late and repeated captions never create another row for the same speaker and turn', () => {
@@ -53,31 +54,30 @@ test('Live restores language and voice independently and tolerates old or corrup
   assert.deepEqual(parseLivePreferences('{'), {language: 'vi', voice: 'female'});
 });
 
-test('Live localizes known provider failures and preserves other server messages', () => {
-  const message = 'Gemini Live đã hết tín dụng trả trước.';
-  assert.equal(liveErrorMessage('vi', 'live_provider_billing', message), message);
-  assert.match(liveErrorMessage('en', 'live_provider_billing', message), /out of prepaid credits/);
-  assert.equal(liveErrorMessage('en', 'constructor', message), message);
-  assert.equal(liveErrorMessage('en', undefined, message), message);
+test('Live follows the app language until the seller picks another spoken language', () => {
+  assert.deepEqual(parseLivePreferences(null, 'zh'), {language: 'zh', voice: 'female'});
+  assert.deepEqual(parseLivePreferences('{', 'en'), {language: 'en', voice: 'female'});
+  assert.equal(parseLivePreferences('{"language":"zh","app":"en"}', 'en').language, 'zh');
+  assert.equal(parseLivePreferences('{"language":"zh","app":"en"}', 'vi').language, 'vi');
+  assert.equal(parseLivePreferences('{"language":"fr","app":"en"}', 'en').language, 'en');
 });
 
-test('each language plays all five local greetings before reshuffling, without consecutive repeats', () => {
-  const rotation = new GreetingRotation();
-  for (const language of ['vi', 'en']) {
-    let last;
-    for (let cycle = 0; cycle < 4; cycle++) {
-      const played = new Set();
-      for (let turn = 0; turn < 5; turn++) {
-        const voice = turn % 2 === 0 ? 'female' : 'male';
-        const index = LIVE_GREETINGS[language][voice].indexOf(rotation.take({ language, voice }));
-        assert(index >= 0);
-        assert.notEqual(index, last);
-        played.add(index);
-        last = index;
-      }
-      assert.equal(played.size, 5);
+test('the Live light never sits behind the camera on an iPhone or outside a narrow screen', () => {
+  const {screenTop, stageShapes} = load('stageShape.ts');
+  assert.equal(screenTop('ios', 59), 'island');
+  assert.equal(screenTop('ios', 47), 'notch');
+  assert.equal(screenTop('ios', 20), 'plain');
+  assert.equal(screenTop('android', 59), 'plain');
+  for (const [top, inset] of [['island', 59], ['notch', 47], ['plain', 20], ['plain', 0]]) {
+    for (const width of [320, 375, 430, 1280]) {
+      const shapes = stageShapes(top, inset, width);
+      for (const shape of Object.values(shapes)) assert(shape.width <= width - 48 && shape.height > 0);
+      if (top !== 'island') assert(shapes.orb.top >= inset && shapes.thinking.top >= inset);
     }
   }
+  // The dots leave the middle of the island, which is 126 points wide.
+  const {thinking} = stageShapes('island', 59, 393);
+  assert(Math.abs(thinking.lightX) > 63 && Math.abs(thinking.lightX) < thinking.width / 2);
 });
 
 test('quiet syllables and a mid-sentence pause are sent within one speech turn', () => {
@@ -149,35 +149,27 @@ test('the microphone filter preserves quiet speech while reducing low rumble', (
   assert(microphone.process(Buffer.alloc(1280), rate).pcm.every(value => value === 0));
 });
 
-test('the Live light surface receives signed samples and goes flat on silence', () => {
-  const points = new Float32Array(voice.LIVE_WAVE_POINTS);
-  const pcm = Buffer.alloc(points.length * 4);
-  pcm.writeInt16LE(6554, 0);
-  pcm.writeInt16LE(-6554, 4);
-  voice.readMicWave(pcm, points);
-  assert.deepEqual(Array.from(points.slice(0, 3)), [1, -1, 0]);
-  voice.readMicWave(new Uint8Array(0), points);
-  assert(points.every(point => point === 0));
-});
-
 function replyPcm(ms, value = 0) {
   const pcm = Buffer.alloc(REPLY_SAMPLE_RATE * 2 * ms / 1000);
   for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(value, i);
   return pcm;
 }
 
-test('native Live prefers a quiet boundary near the end of each playable clip', () => {
-  const pcm = Buffer.concat([replyPcm(360, 1500), replyPcm(30), replyPcm(50, 1700)]);
-  assert.equal(replyClipBytes(pcm.subarray(0, -2), true), 0);
-  assert.equal(replyClipBytes(pcm, true), replyPcm(385).length);
-  assert.equal(replyClipBytes(pcm, false), 0);
+test('the light follows the loudness of the reply being played, not the packet that just arrived', () => {
+  const envelope = voiceEnvelope(Buffer.concat([replyPcm(500, 0), replyPcm(500, 6000)]));
+  assert.equal(envelopeAt(envelope, .2), 0);
+  assert(envelopeAt(envelope, .8) > .3 && envelopeAt(envelope, .8) <= 1);
+  assert.equal(envelopeAt(envelope, 5), 0);
+  assert.equal(envelopeAt(voiceEnvelope(new Uint8Array(0)), 0), 0);
 });
 
-test('native Live queues continuous speech before generation ends and restarts the mic after playback', async () => {
+function nativePlayback() {
+  const speaking = [];
   const events = [];
-  const tracks = [];
+  const players = [];
   const files = new Map();
-  const status = new Map();
+  let issues = 0;
+  let names = 0;
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const {createLiveAudio} = load('audio.ts', {
     'expo-audio': {
@@ -187,16 +179,23 @@ test('native Live queues continuous speech before generation ends and restarts t
         stop() { events.push('mic:off'); }
         release() {}
       }},
-      createAudioPlaylist({sources}) {
-        tracks.push(...sources);
-        return {
-          add({uri}) { tracks.push(uri); },
-          get trackCount() { return tracks.length; },
-          addListener(name, handler) { status.set(name, handler); return {remove() { status.delete(name); }}; },
+      createAudioPlayer(uri) {
+        let notify = () => {};
+        const player = {
+          uri, currentTime: 0,
+          setPlaybackRate(rate, quality) { this.rate = rate; this.quality = quality; },
+          async seekTo(time) { this.currentTime = time; events.push(['seek', time]); },
+          status(value) { this.currentTime = value.currentTime; notify(value); },
+          addListener(name, callback) {
+            assert.equal(name, 'playbackStatusUpdate');
+            notify = callback;
+            return {remove() {}};
+          },
           play() { events.push('speaker:on'); },
-          pause() {},
           release() { events.push('speaker:off'); },
         };
+        players.push(player);
+        return player;
       },
       async requestRecordingPermissionsAsync() { return {granted: true}; },
       async setAudioModeAsync() {},
@@ -206,42 +205,310 @@ test('native Live queues continuous speech before generation ends and restarts t
       async write(data) { files.set(this.uri, data.length - 44); }
       delete() { files.delete(this.uri); }
     }},
-    '../../../api/chatRequests': {createMessageId: () => String(files.size)},
+    '../../../api/chatRequests': {createMessageId: () => String(++names)},
     './audioTypes': audioTypes,
     './nativeAudioSession': {runNativeAudioWork: work => work(), noteNativeAudioRelease() {}, async waitForNativeAudioRelease() {}},
   });
-  const audio = createLiveAudio({microphone() {}, speaking() {}, error: assert.fail});
+  const audio = createLiveAudio({vietnamese: true, microphone() {}, speaking: value => speaking.push(value),
+    playbackIssue: () => { issues++; }});
+  return {audio, speaking, events, players, files, settle, issues: () => issues};
+}
+
+test('native Live plays a short reply in one clip and recovers the mic when the native end flag is absent', async () => {
+  const {audio, events, files, players, speaking, settle, issues} = nativePlayback();
   try {
     await audio.start();
-    audio.play(replyPcm(460, 1450));
+    for (const ms of [90, 240, 410, 460]) audio.play(replyPcm(ms, 1450));
     await settle();
-    assert.equal(tracks.length, 1);
-    assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:on']);
-
-    audio.play(replyPcm(1600, 1450));
-    await settle();
-    assert.equal(tracks.length, 3);
+    assert.deepEqual(events, ['mic:on']);
     audio.flush();
     await settle();
-    assert.equal(tracks.length, 4);
-    assert.equal([...files.values()].reduce((total, size) => total + size, 0), replyPcm(2060).length);
-    status.get('trackChanged')({currentIndex: 1});
-    assert.equal(files.size, 3);
-    status.get('playlistStatusUpdate')({trackCount: 4, didJustFinish: true});
+    assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:on']);
+    assert.equal(files.get(players[0].uri), replyPcm(1200).length);
+    assert.equal(players[0].rate, audioTypes.NATIVE_VI_REPLY_RATE);
+    assert.equal(players[0].quality, 'high');
+    players[0].status({playing: false, currentTime: 1.199});
     await settle();
     assert.deepEqual(events, ['mic:on', 'mic:off', 'speaker:on', 'speaker:off', 'mic:on']);
+    assert.deepEqual(speaking, [true, false]);
     assert.equal(files.size, 0);
+    assert.equal(issues(), 0);
+  } finally {
+    audio.close();
+  }
+});
+
+test('native Live resumes a stalled clip once and leaves the mic available after a second stall', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {audio, events, files, players, speaking, settle, issues} = nativePlayback();
+  try {
+    await audio.start();
+    audio.play(replyPcm(1200, 1450));
+    audio.flush();
+    await settle();
+    players[0].status({playing: true, currentTime: .54});
+    t.mock.timers.tick(2600);
+    await settle();
+    assert.equal(players.length, 1, 'advancing playback is not a stall');
+    t.mock.timers.tick(2600);
+    await settle();
+    assert.equal(players.length, 2);
+    assert.equal(players[1].uri, players[0].uri);
+    assert(events.some(event => Array.isArray(event) && event[1] === .54));
+    players[0].status({didJustFinish: true, currentTime: 1.2});
+    assert.deepEqual(speaking, [true], 'a stale callback cannot end the retry');
+    t.mock.timers.tick(2600);
+    await settle();
+    assert.equal(issues(), 1);
+    assert.equal(files.size, 0);
+    assert.equal(events.at(-1), 'mic:on');
+    assert.deepEqual(speaking, [true, false]);
+    audio.play(replyPcm(800, 1700));
+    audio.flush();
+    await settle();
+    assert.equal(players.length, 3);
+    assert.equal(issues(), 1);
+  } finally {
+    audio.close();
+  }
+});
+
+test('a long native reply with a late packet plays once and retains every sample past the old limit', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {audio, events, files, players, settle, speaking} = nativePlayback();
+  try {
+    await audio.start();
+    audio.play(replyPcm(25_000, 1600));
+    t.mock.timers.tick(4000);
+    await settle();
+    assert.equal(players.length, 0, 'a pause in the stream is not the end of the answer');
+    audio.play(replyPcm(24_000, 1500));
+    audio.flush();
+    await settle();
+    assert.equal(players.length, 1);
+    assert.equal(files.get(players[0].uri), replyPcm(49_000).length);
+    players[0].status({playing: false, currentTime: 49});
+    await settle();
+    assert.deepEqual(speaking, [true, false]);
+    assert.equal(events.at(-1), 'mic:on');
+  } finally {
+    audio.close();
+  }
+});
+
+test('native Live keeps the mic off between queued replies and ignores late callbacks after interruption', async () => {
+  const {audio, events, files, players, speaking, settle} = nativePlayback();
+  try {
+    await audio.start();
+    audio.play(replyPcm(3500, 1450));
+    audio.flush();
+    await settle();
+    assert.equal(players.length, 1);
+    audio.play(replyPcm(2000, 1450));
+    audio.flush();
+    await settle();
+    const sizes = [...files.values()];
+    assert.equal(sizes.length, 2);
+    assert.equal(sizes.reduce((total, bytes) => total + bytes, 0), replyPcm(5500).length);
+    players[0].status({didJustFinish: true, currentTime: 3.5});
+    await settle();
+    assert.equal(players.length, 2);
+    assert.equal(events.filter(event => event === 'mic:on').length, 1);
+    audio.interrupt();
+    await settle();
+    players[1].status({didJustFinish: true, currentTime: 2});
+    assert.deepEqual(speaking, [true, false]);
+    assert.equal(files.size, 0);
+    assert.equal(events.filter(event => event === 'mic:on').length, 2);
   } finally {
     audio.close();
   }
 });
 
 test('Live raises quiet speech while holding silence and keeping peaks below clipping', () => {
-  const volume = new ReplyVolume();
-  const samples = Array.from({length: REPLY_SAMPLE_RATE / 2}, (_, i) => volume.sample(i % 2 ? .055 : -.055));
-  const settled = samples.slice(-240);
-  assert(settled.every(sample => Math.abs(sample) > .25 && Math.abs(sample) < .29));
-  assert(Math.abs(settled[0] + settled[1]) < .0001);
+  const volume = new ReplyVolume(replyPcm(500, 1802));
+  assert(volume.sample(.055) > .31 && volume.sample(.055) < .35);
+  assert(Math.abs(volume.sample(.055) + volume.sample(-.055)) < .0001);
   assert.equal(volume.sample(0), 0);
   assert(Math.abs(volume.sample(1)) < .97);
+});
+
+test('reply gain preserves the difference between neighbouring soft and stressed syllables', () => {
+  const source = Buffer.concat([replyPcm(400, 1400), replyPcm(400, 2500)]);
+  const volume = new ReplyVolume(source);
+  const soft = volume.sample(.043);
+  for (let i = 0; i < 4800; i++) volume.sample(.08);
+  assert.equal(volume.sample(.043), soft);
+  assert(soft > .20 && Math.abs(volume.sample(1)) < .97);
+});
+
+test('cancelling a native reply before completion discards its partial audio', async () => {
+  const {audio, players, files, settle} = nativePlayback();
+  try {
+    await audio.start();
+    audio.play(replyPcm(700, 1600));
+    audio.play(replyPcm(100, 1600));
+    audio.interrupt();
+    audio.flush();
+    await settle();
+    assert.equal(players.length, 0);
+    assert.equal(files.size, 0);
+  } finally { audio.close(); }
+});
+
+function webPlayback(t) {
+  const sources = [], speaking = [], contexts = [];
+  function global(name, value) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {configurable: true, value});
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete globalThis[name];
+    });
+  }
+  global('isSecureContext', true);
+  global('navigator', {mediaDevices: {getUserMedia() {}}});
+  global('AudioContext', class {
+    currentTime = 0;
+    destination = {};
+    constructor() { contexts.push(this); }
+    createBuffer(_, length, rate) {
+      const channel = new Float32Array(length);
+      return {duration: length / rate, getChannelData: () => channel};
+    }
+    createBufferSource() {
+      const node = {playbackRate: {}, connect() {}, disconnect() {},
+        start(time) { this.startTime = time; }, stop() { this.stopped = true; }};
+      sources.push(node);
+      return node;
+    }
+    async close() {}
+  });
+  const {createLiveAudio} = load('audio.web.ts', {'./audioTypes': audioTypes});
+  const audio = createLiveAudio({vietnamese: true, microphone() {}, speaking: value => speaking.push(value)});
+  return {audio, sources, speaking, context: contexts[0]};
+}
+
+test('web plays every reply sample once across delayed packets', t => {
+  const {audio, sources, speaking, context} = webPlayback(t);
+  try {
+    audio.play(replyPcm(700, 1400));
+    context.currentTime = 2;
+    audio.play(replyPcm(700, 2800));
+    assert.equal(sources.length, 0);
+    audio.play(replyPcm(100, 1400));
+    audio.flush();
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].buffer.duration, 1.5);
+    assert.equal(sources[0].playbackRate.value, audioTypes.WEB_VI_REPLY_RATE);
+    sources[0].onended();
+    assert.equal(speaking.at(-1), false);
+    audio.play(replyPcm(700, 1400));
+    audio.flush();
+    assert.equal(sources[1].playbackRate.value, audioTypes.WEB_VI_REPLY_RATE);
+  } finally { audio.close(); }
+});
+
+test('web interruption stops current playback and drops pending audio', t => {
+  const {audio, sources, speaking} = webPlayback(t);
+  try {
+    audio.play(replyPcm(700, 1600));
+    audio.flush();
+    audio.play(replyPcm(200, 1600));
+    audio.interrupt();
+    audio.flush();
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].stopped, true);
+    assert.equal(sources[0].onended, null);
+    assert.equal(speaking.at(-1), false);
+  } finally { audio.close(); }
+});
+
+test('first Live tap starts the preloaded recording before the socket is ready and opens the mic when it ends', async t => {
+  const events = [], messages = [], media = [];
+  const platform = {Platform: {OS: 'web'}};
+  const preparedSource = greetings.welcomeSource({language: 'vi', voice: 'female'});
+  const previousAudio = globalThis.Audio;
+  globalThis.Audio = class {
+    constructor(src) {
+      this.src = src;
+      this.duration = 3.1;
+      this.currentTime = 0;
+      media.push(this);
+    }
+    getAttribute() { return this.src; }
+    async play() {
+      events.push(this.src);
+      this.onplaying();
+    }
+    pause() { events.push('speaker:off'); }
+  };
+  t.after(() => {
+    if (previousAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = previousAudio;
+  });
+  const cues = load('cues.ts', {
+    'react-native': platform,
+    'expo-audio': {},
+    'expo-asset': {Asset: {fromModule: uri => ({uri})}},
+    './nativeAudioSession': {},
+  });
+  const socket = {readyState: WebSocket.OPEN, send: message => messages.push(JSON.parse(message)), close() {}};
+  let onBackground;
+  const {LiveConversation} = load('LiveConversation.tsx', {
+    react: {
+      forwardRef: render => render,
+      useEffect: effect => effect(),
+      useImperativeHandle: (ref, makeHandle) => { ref.current = makeHandle(); },
+      useRef: current => ({current}),
+      useState: initial => [initial, () => {}],
+    },
+    'react/jsx-runtime': {},
+    'react-native': {...platform, AppState: {addEventListener(_, callback) {
+      onBackground = callback;
+      return {remove() {}};
+    }}, StyleSheet: {create: styles => styles}},
+    'expo-haptics': {},
+    'base64-js': {},
+    '../../../api/client': {openSellerLiveSocket() { events.push('socket'); return socket; }},
+    '../../../components/ui/SystemIcon': {},
+    '../../../theme/ThemeProvider': {useTheme: () => ({})},
+    '../../../api/sellerPilot': {},
+    '../../../api/chatRequests': {createMessageId: () => 'conversation'},
+    '../../dashboard/formatters': {},
+    '../productImages': {},
+    './audio': {createLiveAudio: () => ({
+      async start(afterCue) { await afterCue; events.push('mic:on'); }, close() {},
+    })},
+    './cues': cues,
+    './greetings': greetings,
+    '../../../components/ui/Tap': {},
+    '../../../i18n/LanguageProvider': {useI18n},
+    './stage': {liveStage: {level: {current: 0}, show() {}, hide() {}}},
+    './voiceTurn': voice,
+    './locale': {},
+    './timeline': {},
+  });
+  const ref = {};
+  LiveConversation({
+    visible: false, conversationId: 'test', progress: {stopAnimation() {}, setValue() {}},
+    preferences: {language: 'vi', voice: 'female'}, onOpen() {}, onCaptions() {}, onResult() {},
+  }, ref);
+  try {
+    const welcome = media.find(element => element.src === preparedSource);
+    assert(welcome, 'welcome is loaded before the tap');
+    const preparedCount = media.length;
+    ref.current.start();
+    assert.deepEqual(events, [preparedSource, 'socket']);
+    assert.equal(media.length, preparedCount, 'the first tap uses the preloaded element');
+    socket.onmessage({data: '{"type":"ready","turn_protocol":1,"greeting_count":5}'});
+    assert.deepEqual(messages, []);
+    assert.deepEqual(events, [preparedSource, 'socket']);
+    welcome.ended = true;
+    welcome.onended();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, [preparedSource, 'socket', 'mic:on']);
+  } finally {
+    onBackground('background');
+  }
 });

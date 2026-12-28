@@ -1,69 +1,84 @@
 export const REPLY_SAMPLE_RATE = 24_000;
-export const MAX_PLAYBACK_SECONDS = 45;
+export const MAX_PLAYBACK_SECONDS = 120;
 export const NATIVE_REPLY_RATE = 1.08;
 export const WEB_REPLY_RATE = 1.05;
-const MAX_VOICE_GAIN = 5.25;
-const TARGET_VOICE_RMS = .27;
+export const NATIVE_VI_REPLY_RATE = 1.055;
+export const WEB_VI_REPLY_RATE = 1.04;
+const MAX_VOICE_GAIN = 7;
+const TARGET_VOICE_RMS = .33;
 const GAIN_WINDOW = REPLY_SAMPLE_RATE / 50;
 
-/** Start playback quickly and prefer a quiet boundary in each subsequent clip. */
-export function replyClipBytes(pcm: Uint8Array, first: boolean) {
-  const bytesPerMs = REPLY_SAMPLE_RATE * 2 / 1000;
-  const end = (first ? 440 : 760) * bytesPerMs;
-  if (pcm.length < end) return 0;
-  const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  const window = 10 * bytesPerMs;
-  for (let offset = end; offset > end - 110 * bytesPerMs; offset -= window) {
-    let energy = 0;
-    for (let i = offset - window; i < offset; i += 2) {
-      const value = samples.getInt16(i, true);
-      energy += value * value;
-    }
-    if (energy / (window / 2) < (32768 * .008) ** 2) return offset - window / 2;
-  }
-  let cut = end;
-  let smallest = Infinity;
-  for (let offset = end - 5 * bytesPerMs; offset < end; offset += 2) {
-    const peak = Math.abs(samples.getInt16(offset - 2, true)) + Math.abs(samples.getInt16(offset, true));
-    if (peak < smallest) { smallest = peak; cut = offset; }
-  }
-  return cut;
-}
-
-/** Normalize gradually across PCM packets and limit peaks before output. */
+/** Use one gain across the utterance to preserve the stress and pauses in speech. */
 export class ReplyVolume {
-  private gain = 3.3;
-  private target = this.gain;
-  private energy = 0;
-  private count = 0;
+  private readonly gain: number;
+
+  constructor(utterance: Uint8Array) {
+    const samples = new DataView(utterance.buffer, utterance.byteOffset, utterance.byteLength);
+    let total = 0;
+    let active = 0;
+    for (let start = 0; start < utterance.length; start += GAIN_WINDOW * 2) {
+      let energy = 0;
+      let count = 0;
+      const end = Math.min(start + GAIN_WINDOW * 2, utterance.length);
+      for (let offset = start; offset + 1 < end; offset += 8) {
+        energy += (samples.getInt16(offset, true) / 32768) ** 2;
+        count++;
+      }
+      if (count && energy / count >= .017 ** 2) {
+        total += energy;
+        active += count;
+      }
+    }
+    this.gain = active ? Math.min(MAX_VOICE_GAIN, Math.max(1, TARGET_VOICE_RMS / Math.sqrt(total / active))) : 1;
+  }
 
   sample(sample: number) {
-    this.energy += sample * sample;
-    if (++this.count === GAIN_WINDOW) {
-      const rms = Math.sqrt(this.energy / this.count);
-      // Keep the last gain through quiet parts, including breaths and pauses.
-      if (rms > .015) this.target = Math.min(MAX_VOICE_GAIN, Math.max(1, TARGET_VOICE_RMS / rms));
-      this.energy = this.count = 0;
-    }
-    this.gain += (this.target - this.gain) * (this.target < this.gain ? .003 : .0006);
     const amplified = sample * this.gain;
     const peak = Math.abs(amplified);
     return peak <= .70 ? amplified : Math.sign(amplified) * (.70 + .27 * (1 - Math.exp(-((peak - .70) / .27))));
   }
 }
 
+const ENVELOPE_SECONDS = .05;
+
+/** Loudness of an utterance every 50 ms, relative to its loudest moment. */
+export function voiceEnvelope(pcm: Uint8Array) {
+  const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const step = Math.round(REPLY_SAMPLE_RATE * ENVELOPE_SECONDS) * 2;
+  const envelope = new Float32Array(Math.ceil(pcm.length / step));
+  let loudest = .02;
+  for (let index = 0; index < envelope.length; index++) {
+    let energy = 0, count = 0;
+    const end = Math.min((index + 1) * step, pcm.length);
+    for (let offset = index * step; offset + 1 < end; offset += 12) {
+      energy += (samples.getInt16(offset, true) / 32768) ** 2;
+      count++;
+    }
+    envelope[index] = Math.sqrt(energy / (count || 1));
+    loudest = Math.max(loudest, envelope[index]!);
+  }
+  return envelope.map(value => value / loudest);
+}
+
+export const envelopeAt = (envelope: Float32Array, seconds: number) =>
+  seconds < 0 ? 0 : envelope[Math.floor(seconds / ENVELOPE_SECONDS)] ?? 0;
+
 export type AudioCallbacks = {
   vietnamese?: boolean;
   microphone: (pcm: Uint8Array, rate: number) => void;
   speaking: (playing: boolean) => void;
-  error: (message: string) => void;
+  playbackIssue?: () => void;
+  inputIssue?: () => void;
 };
 
 export type LiveAudio = {
   start: (afterCue?: Promise<void>) => Promise<void>;
   mute: (muted: boolean) => void;
+  restartInput: () => Promise<void>;
   play: (pcm: Uint8Array) => void;
   flush: () => void;
   interrupt: () => void;
+  /** Loudness from 0 to 1 of the reply being heard right now. */
+  level?: () => number;
   close: () => void;
 };

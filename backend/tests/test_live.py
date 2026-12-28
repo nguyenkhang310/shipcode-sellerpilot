@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import sqlite3
+from datetime import UTC, datetime
 from threading import Event
 from types import SimpleNamespace
 
@@ -21,7 +22,9 @@ from app.models.product_draft import ProductDraft
 from app.services.advisor import forget_memory
 from app.services.live_actions import LiveActions
 from app.services.live_history import LiveHistory
-from app.services.live_language import LIVE_GREETINGS, merge_transcript, spoken_listing_name, unclear_vietnamese
+from app.services.live_language import (
+    LIVE_GREETINGS, merge_transcript, reads_archive_phrase, spoken_language, spoken_listing_name, spoken_words, unclear_vietnamese,
+)
 from app.services.live_shop import inspect_shop, strategy_summary
 from app.services.product_drafts import publish_product_draft
 from app.services.product_archive_chat import is_product_archive_request
@@ -76,7 +79,7 @@ def live_token(client):
     return response.json()['data']['token']
 
 
-@pytest.mark.parametrize('language', ['vi', 'en'])
+@pytest.mark.parametrize('language', ['vi', 'en', 'zh'])
 def test_live_greeting_plays_once_per_connection_without_saving_a_chat_turn(secured, monkeypatch, language):
     client, _ = secured
     conversation_id = str(uuid4())
@@ -89,7 +92,12 @@ def test_live_greeting_plays_once_per_connection_without_saving_a_chat_turn(secu
                 await self.events.put(json.dumps({'serverContent': {
                     'outputTranscription': {'text': 'Greeting'},
                     'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]},
-                    'generationComplete': True, 'turnComplete': True,
+                    'generationComplete': True,
+                }}))
+                await asyncio.sleep(.1)
+                await self.events.put(json.dumps({'serverContent': {
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AgADAA=='}}]},
+                    'turnComplete': True,
                 }}))
 
     upstream = GreetingVoice()
@@ -104,8 +112,9 @@ def test_live_greeting_plays_once_per_connection_without_saving_a_chat_turn(secu
         socket.send_json({'type': 'greet', 'variant': True})
         socket.send_json({'type': 'greet', 'variant': 2})
         socket.send_json({'type': 'greet', 'variant': 3})
-        assert socket.receive_json() == {'type': 'audio', 'data': 'AAABAA=='}
-        assert socket.receive_json() == {'type': 'audio_end'}
+        assert socket.receive_json() == {'type': 'audio', 'data': 'AAABAA==', 'greeting': True}
+        assert socket.receive_json() == {'type': 'audio', 'data': 'AgADAA==', 'greeting': True}
+        assert socket.receive_json() == {'type': 'audio_end', 'greeting': True, 'complete': True}
         socket.send_json({'type': 'finish'})
         assert socket.receive_json()['type'] == 'finished'
     texts = [packet['realtimeInput']['text'] for packet in upstream.sent if 'text' in packet.get('realtimeInput', {})]
@@ -298,6 +307,7 @@ def test_manual_live_turn_waits_for_the_final_provider_transcription(secured, mo
                 answer = packet['realtimeInput']['text'].split('nội dung khác. ', 1)[1]
                 await self.events.put(json.dumps({'serverContent': {
                     'outputTranscription': {'text': answer, 'finished': True},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]},
                     'generationComplete': True, 'turnComplete': True,
                 }}))
 
@@ -325,6 +335,7 @@ def test_manual_live_turn_waits_for_the_final_provider_transcription(secured, mo
         assert report['report']['metrics'][1]['label'] == 'Đơn hợp lệ'
         answer = socket.receive_json()
         assert answer['text'] == report['spoken_summary']
+        assert socket.receive_json()['type'] == 'audio'
         assert socket.receive_json()['type'] == 'audio_end'
         turn_end = socket.receive_json()
         assert turn_end['type'] == 'turn_end'
@@ -371,8 +382,14 @@ def test_live_streams_an_ordinary_reply_while_gemini_is_still_speaking(secured, 
             async def finish_generation():
                 self.finished_after_audio = await asyncio.to_thread(heard_audio.wait, 3)
                 await self.events.put(json.dumps({'serverContent': {
-                    'outputTranscription': {'text': 'Mình khỏe, cảm ơn bạn.', 'finished': True},
+                    'outputTranscription': {'text': 'Mình khỏe', 'finished': False},
                     'generationComplete': True,
+                }}))
+                await asyncio.sleep(.75)
+                await self.events.put(json.dumps({'serverContent': {
+                    'outputTranscription': {'text': ', cảm ơn bạn.', 'finished': True},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AgADAA=='}}]},
+                    'turnComplete': True,
                 }}))
 
             asyncio.create_task(finish_generation())
@@ -390,16 +407,102 @@ def test_live_streams_an_ordinary_reply_while_gemini_is_still_speaking(secured, 
         assert socket.receive_json()['role'] == 'user'
         assert socket.receive_json()['type'] == 'audio'
         heard_audio.set()
+        tail = []
         while (event := socket.receive_json())['type'] != 'turn_saved':
-            assert event['type'] in ('transcript', 'audio_end', 'turn_end')
+            if event['type'] != 'transcript':
+                tail.append(event['type'])
+        assert tail == ['audio', 'audio_end', 'turn_end']
         assert upstream.finished_after_audio
         assert 'cảm ơn bạn' in event['turn']['response']['answer']
+
+
+def test_live_recovers_a_text_only_reply_without_repeating_the_user_turn(secured, monkeypatch):
+    client, _ = secured
+    answer = 'Mình vẫn theo dõi câu chuyện của bạn.'
+
+    class TextOnlyOnce(GeminiFixture):
+        async def send(self, raw):
+            packet = json.loads(raw)
+            self.sent.append(packet)
+            realtime = packet.get('realtimeInput', {})
+            if 'activityEnd' in realtime:
+                content = {'inputTranscription': {'text': 'Bạn còn nghe mình không?', 'finished': True},
+                           'outputTranscription': {'text': answer, 'finished': True},
+                           'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAA='}}]}}
+            elif 'text' in realtime:
+                assert realtime['text'].endswith(answer)
+                content = {'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]}}
+            else:
+                return
+            await self.events.put(json.dumps({'serverContent': {**content, 'generationComplete': True, 'turnComplete': True}}))
+
+    upstream = TextOnlyOnce()
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: upstream)
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': live_token(client), 'turn_protocol': 1})
+        assert socket.receive_json()['type'] == 'ready'
+        socket.send_json({'type': 'speech_start'})
+        socket.send_json({'type': 'audio', 'rate': 16000, 'data': 'AAA='})
+        assert socket.receive_json()['type'] == 'audio_received'
+        socket.send_json({'type': 'turn'})
+        events = []
+        while (event := socket.receive_json())['type'] != 'turn_saved':
+            events.append(event)
+        assert [item['type'] for item in events] == ['transcript', 'transcript', 'audio', 'audio_end', 'turn_end']
+        assert event['turn']['response']['answer'] == answer
+        assert sum('text' in packet.get('realtimeInput', {}) for packet in upstream.sent) == 1
+        socket.send_json({'type': 'finish'})
+        assert socket.receive_json()['type'] == 'finished'
+
+
+def test_live_reopens_the_microphone_after_a_silent_reply(secured, monkeypatch):
+    client, _ = secured
+
+    class SilentOnce(GeminiFixture):
+        turns = 0
+
+        async def send(self, raw):
+            if 'activityEnd' not in json.loads(raw).get('realtimeInput', {}):
+                return
+            self.turns += 1
+            if self.turns == 2:
+                await self.events.put(json.dumps({'serverContent': {
+                    'inputTranscription': {'text': 'Bạn còn ở đó không?', 'finished': True},
+                    'outputTranscription': {'text': 'Mình vẫn ở đây.', 'finished': True},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]},
+                    'generationComplete': True, 'turnComplete': True,
+                }}))
+
+    upstream = SilentOnce()
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: upstream)
+    monkeypatch.setattr(live, 'LIVE_REPLY_IDLE_SECONDS', .05)
+    audio = {'type': 'audio', 'rate': 16000, 'data': 'AAA='}
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': live_token(client), 'turn_protocol': 1})
+        assert socket.receive_json()['type'] == 'ready'
+        socket.send_json({'type': 'speech_start'})
+        socket.send_json(audio)
+        assert socket.receive_json()['type'] == 'audio_received'
+        socket.send_json({'type': 'turn'})
+        assert socket.receive_json() == {'type': 'voice_unavailable', 'has_text': False}
+        assert socket.receive_json()['clear_captions'] is True
+        socket.send_json({'type': 'speech_start'})
+        socket.send_json(audio)
+        socket.send_json({'type': 'turn'})
+        while (event := socket.receive_json())['type'] != 'turn_saved':
+            assert event['type'] in ('transcript', 'audio', 'audio_end', 'turn_end')
+        assert event['turn']['response']['answer'] == 'Mình vẫn ở đây.'
+        assert upstream.turns == 2
 
 
 @pytest.mark.parametrize(('language', 'phrase', 'prompt'), [
     ('vi', 'Muốn đăng sản phẩm.', 'Bạn muốn đăng món gì?'),
     ('en', 'I want to list a product.', 'What would you like to list?'),
     ('vi', 'sản phẩm', 'Bạn nói lại'),
+    ('zh', '我想发布一个新商品。', '你想发布什么商品？'),
+    ('zh', '商品。', '请再说一遍'),
 ])
 def test_live_resolves_a_listing_opening_or_clipped_phrase_without_guessing(secured, monkeypatch, language, phrase, prompt):
     client, _ = secured
@@ -584,7 +687,8 @@ def test_live_keeps_the_spoken_answer_after_a_tool_phase_reports_completion(secu
                     for content in (
                         {'outputTranscription': {'text': 'Mình đã xem số liệu'}},
                         {'outputTranscription': {'text': ' của shop hôm nay.'}},
-                        {'generationComplete': True},
+                        {'generationComplete': True,
+                         'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]}},
                     ):
                         await self.events.put(json.dumps({'serverContent': content}))
 
@@ -606,6 +710,7 @@ def test_live_keeps_the_spoken_answer_after_a_tool_phase_reports_completion(secu
         answer = socket.receive_json()
         assert answer['text'] == 'Mình đã xem số liệu của shop hôm nay.'
         assert question['turn_id'] == answer['turn_id']
+        assert socket.receive_json()['type'] == 'audio'
         assert socket.receive_json()['type'] == 'audio_end'
         assert socket.receive_json()['type'] == 'turn_end'
         saved = socket.receive_json()
@@ -741,7 +846,8 @@ def test_live_reports_a_specific_safe_error_when_no_key_can_open(secured, monkey
             assert error['retryable'] is retryable and error['message'] != failure.reason
             if code == 'rate_limited':
                 assert 1 <= error['retry_after'] <= 60
-    assert len(calls) == (1 if code in ('billing', 'rate_limited') else 2)
+    # A rejected setup is retried once without the language hints.
+    assert len(calls) == {'billing': 1, 'rate_limited': 1, 'configuration': 4}.get(code, 2)
 
 
 def test_live_recovers_after_billing_close_mid_session_without_replaying_audio(secured, monkeypatch):
@@ -829,7 +935,8 @@ def test_live_english_voice_and_transcription_are_applied_to_the_same_session(se
         assert socket.receive_json()['type'] == 'ready'
         setup = upstream.sent[0]['setup']
         assert setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'] == 'Kore'
-        assert setup['inputAudioTranscription']['languageCodes'] == ['en-US']
+        assert setup['inputAudioTranscription']['languageCodes'] == ['en-US', 'vi-VN', 'cmn-Hans-CN']
+        assert setup['generationConfig']['speechConfig']['languageCode'] == 'en-US'
         assert 'confirm publish' in setup['systemInstruction']['parts'][0]['text']
         socket.send_json({'type': 'finish'})
         assert socket.receive_json()['type'] == 'interrupted'
@@ -903,6 +1010,7 @@ def test_live_report_uses_the_spoken_inventory_threshold(secured):
 
 @pytest.mark.parametrize('language,gender,expected', [
     ('vi', 'male', 'Iapetus'), ('vi', 'female', 'Erinome'), ('en', 'male', 'Puck'), ('en', 'female', 'Kore'),
+    ('zh', 'male', 'Iapetus'), ('zh', 'female', 'Erinome'),
 ])
 def test_live_voice_preferences_reach_gemini_and_idle_finish(secured, monkeypatch, language, gender, expected):
     client, _ = secured
@@ -1018,6 +1126,7 @@ def test_live_reads_shared_report_and_keeps_price_change_for_review(secured, mon
         socket.send_json({'type': 'auth', 'token': token, 'conversation_id': conversation_id})
         assert socket.receive_json()['type'] == 'ready'
         assert upstream.sent[0]['setup']['historyConfig']['initialHistoryInClientContent']
+        assert upstream.sent[1]['clientContent']['turnComplete'] is False
         assert upstream.sent[1]['clientContent']['turns'][0] == {
             'role': 'user', 'parts': [{'text': 'Xin chào'}],
         }
@@ -1313,12 +1422,12 @@ def test_chat_and_reopened_live_find_a_published_product_beyond_recent_turns(sec
     monkeypatch.setattr(state.settings, 'gemini_api_key', SecretStr('fixture-key'))
     upstream = turn()
     setup = upstream.sent[0]['setup']
-    assert setup['inputAudioTranscription']['languageCodes'] == ['vi-VN']
+    assert setup['inputAudioTranscription']['languageCodes'] == ['vi-VN', 'en-US', 'cmn-Hans-CN']
     assert name in setup['inputAudioTranscription']['customVocabulary']
     assert sku in setup['systemInstruction']['parts'][0]['text']
     assert setup['contextWindowCompression']['slidingWindow']['targetTokens'] == 8000
     messages = upstream.sent[1]['clientContent']['turns']
-    assert len(messages) <= 8 and any(question in row['parts'][0]['text'] for row in messages)
+    assert len(messages) <= 24 and any(question in row['parts'][0]['text'] for row in messages)
 
     with state.session_factory() as session:
         result = inspect_shop(session, state.shop_repository, question, conversation_id=conversation)
@@ -1371,3 +1480,175 @@ def test_live_order_and_price_updates_use_shop_rules_and_fresh_approval(secured)
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT price FROM product_variant WHERE sku='SEED-PHONE'").fetchone() == (500000,)
     assert sum(event['type'] == 'action_done' and event['changed'] for event in sent) == 2
+
+
+def test_live_retains_seller_constraints_after_420_characters_and_stays_within_history_budget(secured):
+    client, _ = secured
+    token = live_token(client)
+    conversation = str(uuid4())
+    requirement = 'Chỉ đề xuất sản phẩm còn hàng, ngân sách quảng cáo tối đa 350000 đồng.'
+    long_message = 'Thông tin chiến dịch bán hàng. ' * 35 + requirement
+    with client.app.state.session_factory() as session:
+        session.add_all([
+            AgentRun(conversation_id=conversation, shop_slug='utech-official',
+                     message=long_message, answer='Đã ghi nhận điều kiện chiến dịch. ' * 100,
+                     intent='unknown', mode='ai', status='completed', provider='gemini', elapsed_ms=0)
+            for _ in range(20)
+        ])
+        session.commit()
+    history = LiveHistory(client.app.state, token, conversation, 'fixture')
+    messages, _ = history.initial_context()
+    assert any(requirement in row['content'] for row in messages if row['role'] == 'user')
+    assert sum(len(row['content']) for row in messages) <= 18000
+    assert len(messages) <= 24
+    other, _ = LiveHistory(client.app.state, token, str(uuid4()), 'fixture').initial_context()
+    assert other == []
+
+
+@pytest.mark.parametrize(('speech', 'detected', 'current', 'expected'), [
+    ('Hôm nay shop bán được bao nhiêu?', None, 'en', 'vi'),
+    ('How many orders did we get today?', None, 'vi', 'en'),
+    ('今天店铺卖了多少钱？', None, 'vi', 'zh'),
+    ('帮我看一下 SKU SEED-PHONE 的库存', None, 'vi', 'zh'),
+    ('What is the price of Áo thun trắng?', None, 'vi', 'en'),
+    ('Giá của iPhone case là bao nhiêu?', None, 'en', 'vi'),
+    ('OK', 'en-US', 'vi', 'vi'),
+    ('好', None, 'en', 'zh'),
+    ('SEED-PHONE', 'en-US', 'zh', 'zh'),
+    ('Combien de commandes', 'fr-FR', 'en', 'en'),
+])
+def test_live_answers_in_the_language_of_each_turn(speech, detected, current, expected):
+    assert spoken_language(speech, detected, current) == expected
+
+
+def test_live_joins_chinese_transcripts_without_spaces():
+    text = ''
+    for piece in ('今天', '今天店铺', '卖了', '多少钱'):
+        text = merge_transcript(text, piece)
+    assert text == '今天店铺卖了多少钱'
+    assert merge_transcript(text, '今天店铺卖了多少钱？', final=True) == '今天店铺卖了多少钱？'
+    assert merge_transcript('今天店铺卖了多少前', '今天店铺卖了多少钱？', final=True) == '今天店铺卖了多少钱？'
+
+
+@pytest.mark.parametrize(('speech', 'words'), [
+    ('好的，确认发布。', '确认发布'), ('確認發佈吧', '确认发布'), ('我确认删除商品', '确认删除商品'),
+    ('确认发布吗？', ''), ('确认发布吗', ''), ('他说“确认发布”', ''), ('Confirm publish, please.', 'confirm publish'),
+])
+def test_live_reads_whole_chinese_approvals(speech, words):
+    assert spoken_words(speech) == words
+
+
+def test_live_requires_the_removal_phrase_in_any_language():
+    assert reads_archive_phrase('请说“确认删除商品”。') and reads_archive_phrase('Say “confirm product removal”.')
+    assert reads_archive_phrase('Bạn nói «xác nhận xóa sản phẩm» nhé.')
+    assert not reads_archive_phrase('这个商品要下架。')
+
+
+def test_live_answers_chinese_sales_questions_from_the_shop_records(secured):
+    client, path = secured
+    state = client.app.state
+    now = datetime.now(UTC).replace(tzinfo=None).isoformat(sep=' ')  # The shop stores UTC.
+    with sqlite3.connect(path) as db:
+        db.execute('INSERT INTO "order" VALUES(1,1,1000000,?,?)', ('paid', now))
+        db.execute('INSERT INTO "order" VALUES(2,1,500000,?,?)', ('cancelled', now))
+    with state.session_factory() as session:
+        def ask(question):
+            return inspect_shop(session, state.shop_repository, question, question, sales_only=True, language='zh')
+        assert '1,000,000越南盾' in ask('今天店铺卖了多少钱？')['answer']
+        assert '1个有效订单' in ask('今天有多少订单')['answer']
+        assert '1个已取消' in ask('今天有多少个已取消的订单？')['answer']
+        assert '时间段还没开始' in ask('下周销售额')['answer']
+        assert ask('怎么提高销量') is None
+
+
+def test_live_switches_languages_inside_one_session(secured, monkeypatch):
+    client, _ = secured
+    conversation_id = str(uuid4())
+    speech = iter([('今天有多少订单？', 'cmn-Hans-CN'), ('How many orders today?', 'en-US'), ('Hôm nay có bao nhiêu đơn?', 'vi-VN')])
+
+    class ThreeLanguages(GeminiFixture):
+        async def send(self, value):
+            packet = json.loads(value)
+            self.sent.append(packet)
+            realtime = packet.get('realtimeInput', {})
+            if 'activityEnd' in realtime:
+                text, code = next(speech)
+                await self.events.put(json.dumps({'serverContent': {
+                    'inputTranscription': {'text': text, 'finished': True, 'languageCode': code}, 'turnComplete': True,
+                }}))
+            if 'text' in realtime:
+                await self.events.put(json.dumps({'serverContent': {
+                    'outputTranscription': {'text': realtime['text'][-20:], 'finished': True},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm', 'data': 'AAABAA=='}}]},
+                    'generationComplete': True, 'turnComplete': True,
+                }}))
+
+    upstream = ThreeLanguages()
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: upstream)
+    saved = []
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': live_token(client), 'conversation_id': conversation_id, 'turn_protocol': 1})
+        assert socket.receive_json()['type'] == 'ready'
+        for _ in range(3):
+            socket.send_json({'type': 'speech_start'})
+            socket.send_json({'type': 'audio', 'rate': 16000, 'data': 'AAA='})
+            socket.send_json({'type': 'turn'})
+            while (event := socket.receive_json())['type'] != 'turn_saved':
+                pass
+            saved.append(event['turn']['response'])
+    assert [turn['facts']['live_language'] for turn in saved] == ['zh', 'en', 'vi']
+    assert '有效订单' in saved[0]['answer'] and 'valid orders' in saved[1]['answer'] and 'đơn' in saved[2]['answer']
+    spoken = [packet['realtimeInput']['text'] for packet in upstream.sent if 'text' in packet.get('realtimeInput', {})]
+    assert '普通话' in spoken[0] and 'in English' in spoken[1] and spoken[2].startswith('Nói liền')
+
+
+def test_live_retries_without_language_hints_when_the_model_rejects_them(secured, monkeypatch):
+    client, _ = secured
+    sessions = []
+
+    class Picky(GeminiFixture):
+        async def recv(self):
+            if len(sessions) == 1:
+                raise ConnectionClosedError(Close(1007, 'Unsupported language code'), None)
+            return await super().recv()
+
+    def connect(*_, **__):
+        sessions.append(Picky())
+        return sessions[-1]
+
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', connect)
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': live_token(client), 'turn_protocol': 1})
+        assert socket.receive_json()['type'] == 'ready'
+        socket.send_json({'type': 'finish'})
+        assert socket.receive_json()['type'] == 'finished'
+    first, second = (session.sent[0]['setup'] for session in sessions)
+    assert first['generationConfig']['speechConfig']['languageCode'] == 'vi'
+    assert 'languageCode' not in second['generationConfig']['speechConfig']
+    assert second['inputAudioTranscription']['languageCodes'] == []
+
+
+def test_chinese_approval_publishes_only_the_reviewed_change(secured):
+    client, path = secured
+    history = LiveHistory(client.app.state, live_token(client), uuid4(), 'qa', 'zh')
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    actions = LiveActions(SimpleNamespace(app=client.app, send_json=send), history)
+
+    async def run():
+        review = await actions.ask_chat('Đổi giá SKU SEED-PHONE thành 500000 đồng')
+        assert '确认更新商品' in review['review'] and '500000' in review['review']
+        assert not (await actions.decide('确认更新商品', finished=True))['accepted']
+        actions.pending.armed = True
+        assert not (await actions.decide('确认更新商品吗？', finished=True))['accepted']
+        assert not (await actions.decide('确认发布', finished=True))['accepted']
+        assert (await actions.decide('好的，确认更新商品。', finished=True))['answer'] == '店铺里的商品已更新。'
+
+    asyncio.run(run())
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT price FROM product_variant WHERE sku='SEED-PHONE'").fetchone() == (500000,)

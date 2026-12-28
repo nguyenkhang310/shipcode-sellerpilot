@@ -4,6 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const qa=name=>require(process.env.QA_NODE_MODULES?path.join(process.env.QA_NODE_MODULES,name):name);
 const React=qa('react'),{create,act}=qa('react-test-renderer');
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+const {useI18n}=require('./i18n-fixture.cjs');
 const compile=(file,modules)=>{
  const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const loaded={exports:{}};
@@ -22,15 +23,16 @@ test('order value stays readable through zero-size first layout, resize and data
  try{
   const amount=()=>root.root.findByProps({testID:'dashboard-order-value'});
   const layout=width=>act(async()=>root.root.findByType('View').props.onLayout({nativeEvent:{layout:{width}}}));
-  const initial=flatten(amount().props.style).fontSize;
+  const {fontSize:initial,lineHeight}=flatten(amount().props.style);
+  assert(lineHeight>=initial*1.2,'Digits must not be cut at the top');
   assert(initial>=30);assert(!amount().props.adjustsFontSizeToFit);
   await layout(0);assert.equal(flatten(amount().props.style).fontSize,initial);
   for(const width of [280,350,390,480]){
    await layout(width);
    for(const value of ['—','0','1.234.567','9.007.199.254.740.991']){
     await act(async()=>root.update(render(value)));
-    assert(flatten(amount().props.style).fontSize>=20);assert.equal(flatten(amount().props.style).lineHeight,64);
-    assert.equal(amount().props.accessibilityLabel,value+' đồng');assert.equal(amount().props.children[0],value);
+    assert(flatten(amount().props.style).fontSize>=20);assert.equal(flatten(amount().props.style).lineHeight,lineHeight,'The card must not change height');
+    assert.equal(amount().props.accessibilityLabel,value+' VND');assert.equal(amount().props.children[0],value);
    }
   }
   viewport.fontScale=2;
@@ -109,7 +111,8 @@ test('the raised logo and selection are positioned before the first native layou
   'react-native-svg':{__esModule:true,default:'Svg',Defs:'Defs',LinearGradient:'Gradient',Path:'Path',Stop:'Stop'},
   './DockMask':{DockMask:({children})=>React.createElement('Mask',null,children)},
   './DockMaterial':{DockMaterial:'Material'},'./dockAppearance':compile('components/layout/dockAppearance.ts',{}),
-  './dockGeometry':geometry,'../../../assets/sellerpilot-tab-logo.png':1,
+  './dockGeometry':geometry,'../../i18n/LanguageProvider':{useI18n},
+  './navItems':compile('components/layout/navItems.ts',{'../../../assets/sellerpilot-tab-logo.png':1}),
  });
  let root;const selected=[];
  const render=tab=>React.createElement(BottomNav,{tab,onTab:next=>selected.push(next),reduceMotion:true});

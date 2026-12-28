@@ -3,16 +3,17 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { SystemIcon } from '../../components/ui/SystemIcon';
 import type { ChatReport, ReportChart as Chart, ReportTable } from '../../api/types';
 import { useTheme } from '../../theme/ThemeProvider';
-import { ReportChart, reportLabel, reportValue } from './ReportChart';
-import type { LiveLanguage } from './live/locale';
-import { reportText } from './reportLocale';
+import { Segmented } from '../../components/ui/Segmented';
+import { type I18n, useI18n } from '../../i18n/LanguageProvider';
+import { ReportChart } from './ReportChart';
+import { reportLabel, reportText, reportValue } from './reportLocale';
 
-function DataTable({ table, language, onInteract }: { table: ReportTable; language?: LiveLanguage; onInteract?: () => void }) {
+function DataTable({ table, onInteract }: { table: ReportTable; onInteract?: () => void }) {
   const { IOS, BRAND } = useTheme();
+  const i18n = useI18n(), { t } = i18n;
   const { fontScale } = useWindowDimensions();
   const [all, setAll] = useState(false);
   const [width, setWidth] = useState(0);
-  const en = language === 'en';
   const columns = table.columns.map(column => ({
     flex: column.unit === 'text' ? 1.6 : 1,
     minWidth: Math.ceil((column.unit === 'text' ? 96 : column.unit === 'vnd' ? 80 : 48) * fontScale),
@@ -23,7 +24,7 @@ function DataTable({ table, language, onInteract }: { table: ReportTable; langua
   const ledger = <View style={{ minWidth, flexGrow: 1 }}>
     <View style={[s.tableRow, { borderColor: IOS.separator, paddingTop: 0, paddingBottom: 8 }]}>
       {table.columns.map((column, i) => <Text key={i} style={[s.caption, columns[i], { color: IOS.secondary }]}>
-        {reportText(column.label, language)}
+        {reportText(column.label, i18n)}
       </Text>)}
     </View>
     {rows.map((row, index) => <View key={index} style={[s.tableRow,
@@ -33,8 +34,8 @@ function DataTable({ table, language, onInteract }: { table: ReportTable; langua
         const [name, sku] = column.unit === 'text' && typeof value === 'string' ? value.split('\n', 2) : [];
         return <View key={i} style={columns[i]}>
           <Text style={[s.caption, { textAlign: columns[i]!.textAlign, color: IOS.label, fontVariant: ['tabular-nums'] }]}>
-            {name !== undefined ? reportText(reportLabel(name), language) : typeof value === 'number' && column.unit !== 'text'
-              ? reportValue(value, column.unit, language) : '—'}
+            {name !== undefined ? reportText(reportLabel(name, i18n), i18n) : typeof value === 'number' && column.unit !== 'text'
+              ? reportValue(value, column.unit, i18n) : '—'}
           </Text>
           {sku ? <Text selectable style={[s.caption, { color: IOS.secondary }]}>{sku}</Text> : null}
         </View>;
@@ -43,107 +44,97 @@ function DataTable({ table, language, onInteract }: { table: ReportTable; langua
   </View>;
   return <View testID="chat-report-table" style={{ gap: 10 }}
     onLayout={event => setWidth(Math.floor(event.nativeEvent.layout.width))}>
-    <Text style={[s.caption, { fontWeight: '600', color: IOS.label }]}>{reportText(table.title, language)}</Text>
+    <Text style={[s.caption, { fontWeight: '600', color: IOS.label }]}>{reportText(table.title, i18n)}</Text>
     {rows.length ? width > 0 && width < minWidth ? <>
       <ScrollView testID="chat-report-table-scroll" horizontal onScrollBeginDrag={onInteract} keyboardShouldPersistTaps="handled">
         {ledger}
       </ScrollView>
       <Text style={[s.caption, { color: IOS.secondary }]}>
-        {en ? 'Scroll sideways to see every column.' : 'Vuốt ngang để xem đủ các cột.'}
+        {t('Vuốt ngang để xem đủ các cột.')}
       </Text>
     </> : ledger : <Text style={[s.caption, { color: IOS.secondary, paddingVertical: 8 }]}>
-      {en ? 'No results for this report.' : 'Không có mục nào trong báo cáo.'}
+      {t('Không có mục nào trong báo cáo.')}
     </Text>}
     {table.rows.length > 5 ? <Pressable accessibilityRole="button" aria-expanded={all}
       onPress={() => { onInteract?.(); setAll(value => !value); }} style={s.toggle}>
       <Text style={[s.caption, { color: BRAND.orangeInk, fontWeight: '600' }]}>
-        {en ? all ? 'Show fewer rows' : `Show all ${table.rows.length} rows` : all ? 'Thu gọn bảng' : `Xem đủ ${table.rows.length} dòng`}
+        {all ? t('Thu gọn bảng') : t('Xem đủ {count} dòng', { count: table.rows.length })}
       </Text>
     </Pressable> : null}
   </View>;
 }
 
-function updatedLabel(report: ChatReport, language?: LiveLanguage) {
+function updatedLabel(report: ChatReport, { t, locale }: I18n) {
   if (!report.as_of || !Number.isFinite(Date.parse(report.as_of))) return null;
   try {
-    return (language === 'en' ? 'Updated ' : 'Cập nhật ') + new Date(report.as_of).toLocaleString(language === 'en' ? 'en-GB' : 'vi-VN', {
-      timeZone: report.timezone || 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit',
-    });
+    return t('Cập nhật {time}', { time: new Date(report.as_of).toLocaleString(locale, {
+      timeZone: report.timezone || 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false,
+    }) });
   } catch {
     return null;
   }
 }
 
-function chartTab(chart: Chart, language?: LiveLanguage) {
-  if (chart.kind === 'line') return language === 'en' ? 'Trend' : 'Xu hướng';
-  const labels: Record<string, [string, string]> = {
-    'Trạng thái đơn trong kỳ': ['Trạng thái', 'Status'],
-    'Sản lượng bán trong kỳ': ['Sản phẩm', 'Products'],
-    'Phân bố tồn kho': ['Tồn kho', 'Inventory'],
-    'Tồn kho theo SKU': ['Tồn kho', 'Inventory'],
-  };
-  return labels[chart.title]?.[language === 'en' ? 1 : 0] ?? reportText(chart.title, language);
+const TAB_LABELS = {
+  'Trạng thái đơn trong kỳ': 'Trạng thái', 'Sản lượng bán trong kỳ': 'Sản phẩm',
+  'Phân bố tồn kho': 'Tồn kho', 'Tồn kho theo SKU': 'Tồn kho',
+} as const;
+function chartTab(chart: Chart, i18n: I18n) {
+  if (chart.kind === 'line') return i18n.t('Xu hướng');
+  return Object.hasOwn(TAB_LABELS, chart.title) ? i18n.t(TAB_LABELS[chart.title as keyof typeof TAB_LABELS]) : reportText(chart.title, i18n);
 }
 
-export const ChatReportCard = memo(function ChatReportCard({ report, language, separated, onInteract }: {
-  report: ChatReport; language?: LiveLanguage; separated: boolean; onInteract?: () => void;
+export const ChatReportCard = memo(function ChatReportCard({ report, onInteract }: {
+  report: ChatReport; onInteract?: () => void;
 }) {
-  const { IOS, BRAND } = useTheme();
+  const { ui, IOS, BRAND } = useTheme();
+  const i18n = useI18n(), { t } = i18n;
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const [active, setActive] = useState('chart-0');
   const [details, setDetails] = useState(false);
   const [metricWidth, setMetricWidth] = useState(0);
-  const en = language === 'en';
   const tabs = [
-    ...report.charts.map((chart, i) => ({ key: 'chart-' + i, label: chartTab(chart, language), chart })),
-    ...(report.table ? [{ key: 'table', label: en ? 'Data table' : 'Bảng số liệu', chart: null }] : []),
+    ...report.charts.map((chart, i) => ({ key: 'chart-' + i, label: chartTab(chart, i18n), chart })),
+    ...(report.table ? [{ key: 'table', label: t('Số liệu'), chart: null }] : []),
   ];
   const current = tabs.find(tab => tab.key === active) || tabs[0];
-  const updated = updatedLabel(report, language);
+  const updated = updatedLabel(report, i18n);
   const detailMetrics = report.metrics.slice(2);
-  const detailLabel = en ? 'Report details' : 'Chi tiết báo cáo';
+  const detailLabel = t('Chi tiết báo cáo');
   const [primary, secondary] = report.metrics;
-  const headline = primary ? reportValue(primary.value, primary.unit, language) : '';
+  const headline = primary ? reportValue(primary.value, primary.unit, i18n) : '';
   const available = metricWidth || windowWidth - 64;
   const headlineSize = Math.min(31, Math.max(18, Math.floor(available / (Math.max(1, headline.length) * 0.64 * fontScale))));
-  return <View testID="chat-report" style={[s.card, separated && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: IOS.separator }]}>
+  return <View testID="chat-report" style={[ui.card, s.card]}>
     <View style={{ gap: 4 }}>
-      <Text accessibilityRole="header" style={[s.title, { color: IOS.label }]}>{reportText(report.title, language)}</Text>
+      <Text accessibilityRole="header" style={[s.title, { color: IOS.label }]}>{reportText(report.title, i18n)}</Text>
       {report.subtitle ? <Text style={[s.caption, { color: IOS.secondary }]}>
-        {reportText(report.subtitle, language).replace(/\d{4}-\d{2}-\d{2}/g, date => reportLabel(date) + '/' + date.slice(0, 4))}
+        {reportText(report.subtitle, i18n)}
       </Text> : null}
     </View>
     {primary ? <View style={{ gap: 12 }} onLayout={event => setMetricWidth(Math.floor(event.nativeEvent.layout.width))}>
       <View style={{ gap: 3 }}>
-        <Text style={[s.caption, { color: IOS.secondary }]}>{reportText(primary.label, language)}</Text>
+        <Text style={[s.caption, { color: IOS.secondary }]}>{reportText(primary.label, i18n)}</Text>
         <Text testID="chat-report-metric" style={[s.primaryValue, { color: IOS.label, fontSize: headlineSize, lineHeight: headlineSize + 6 }]}>
           {headline}
         </Text>
         {primary.change_percent != null && Number.isFinite(primary.change_percent) ? <Text style={[s.caption, { color: IOS.secondary }]}>
           <Text style={{ color: primary.change_percent > 0 ? BRAND.orangeInk : IOS.label, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
-            {primary.change_percent > 0 ? '+' : ''}{reportValue(primary.change_percent, 'percent', language)}
+            {primary.change_percent > 0 ? '+' : ''}{reportValue(primary.change_percent, 'percent', i18n)}
           </Text>
-          {en ? ' vs. previous period' : ' so với kỳ trước'}
+          {' ' + t('so với kỳ trước')}
         </Text> : null}
       </View>
       {secondary ? <View style={s.metricRow}>
-        <Text style={[s.caption, { color: IOS.secondary, flexShrink: 1 }]}>{reportText(secondary.label, language)}</Text>
-        <Text testID="chat-report-metric" style={[s.secondaryValue, { color: IOS.label }]}>{reportValue(secondary.value, secondary.unit, language)}</Text>
+        <Text style={[s.caption, { color: IOS.secondary, flexShrink: 1 }]}>{reportText(secondary.label, i18n)}</Text>
+        <Text testID="chat-report-metric" style={[s.secondaryValue, { color: IOS.label }]}>{reportValue(secondary.value, secondary.unit, i18n)}</Text>
       </View> : null}
     </View> : null}
-    {tabs.length > 1 ? <View accessibilityRole="tablist" accessibilityLabel={en ? 'Report views' : 'Nội dung báo cáo'}
-      style={[s.tabRow, { borderColor: IOS.separator }]}>
-      {tabs.map(tab => {
-        const selected = tab.key === current?.key;
-        return <Pressable key={tab.key} accessibilityRole="tab" accessibilityLabel={tab.label} aria-selected={selected}
-          onPress={() => { if (!selected) { onInteract?.(); setActive(tab.key); } }}
-          style={({ pressed }) => [s.tab, { borderColor: selected ? BRAND.orangeInk : 'transparent', opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={[s.caption, { color: selected ? IOS.label : IOS.secondary, fontWeight: selected ? '600' : '400' }]}>{tab.label}</Text>
-        </Pressable>;
-      })}
-    </View> : null}
-    {current?.chart ? <ReportChart key={current.key} chart={current.chart} language={language} onInteract={onInteract} />
-      : current?.key === 'table' && report.table ? <DataTable table={report.table} language={language} onInteract={onInteract} /> : null}
+    {tabs.length > 1 ? <Segmented role="tab" label={t('Nội dung báo cáo')} value={current?.key ?? ''}
+      options={tabs.map(tab => [tab.key, tab.label] as const)}
+      onChange={key => { if (key !== current?.key) { onInteract?.(); setActive(key); } }} /> : null}
+    {current?.chart ? <ReportChart key={current.key} chart={current.chart} onInteract={onInteract} />
+      : current?.key === 'table' && report.table ? <DataTable table={report.table} onInteract={onInteract} /> : null}
     {detailMetrics.length || updated || report.notes.length ? <View style={[s.footer, { borderColor: IOS.separator }]}>
       <Pressable accessibilityRole="button" aria-expanded={details}
         onPress={() => { onInteract?.(); setDetails(value => !value); }} style={[s.metricRow, { minHeight: 44 }]}>
@@ -152,25 +143,23 @@ export const ChatReportCard = memo(function ChatReportCard({ report, language, s
       </Pressable>
       {details ? <View testID="chat-report-details" style={{ gap: 10, paddingBottom: 12 }}>
         {detailMetrics.map(metric => <View key={metric.label} style={s.metricRow}>
-          <Text style={[s.caption, { color: IOS.secondary, flexShrink: 1 }]}>{reportText(metric.label, language)}</Text>
-          <Text style={[s.secondaryValue, { color: IOS.label }]}>{reportValue(metric.value, metric.unit, language)}</Text>
+          <Text style={[s.caption, { color: IOS.secondary, flexShrink: 1 }]}>{reportText(metric.label, i18n)}</Text>
+          <Text style={[s.secondaryValue, { color: IOS.label }]}>{reportValue(metric.value, metric.unit, i18n)}</Text>
         </View>)}
         {updated ? <Text style={[s.caption, { color: IOS.secondary }]}>{updated}{report.timezone ? ` · ${report.timezone}` : ''}</Text> : null}
-        {report.notes.map(note => <Text key={note} style={[s.caption, { color: IOS.secondary }]}>{reportText(note, language)}</Text>)}
+        {report.notes.map(note => <Text key={note} style={[s.caption, { color: IOS.secondary }]}>{reportText(note, i18n)}</Text>)}
       </View> : null}
     </View> : null}
   </View>;
 });
 
 const s = StyleSheet.create({
-  card: { padding: 14, gap: 14, minWidth: 0 },
-  title: { fontSize: 17, lineHeight: 23, letterSpacing: -0.25, fontWeight: '600' },
+  card: { gap: 16, minWidth: 0 },
+  title: { fontSize: 18, lineHeight: 24, letterSpacing: -0.35, fontWeight: '700' },
   caption: { fontSize: 13, lineHeight: 18 },
-  primaryValue: { letterSpacing: -0.75, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  primaryValue: { letterSpacing: -0.9, fontWeight: '700', fontVariant: ['tabular-nums'] },
   secondaryValue: { fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },
   metricRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  tabRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, borderBottomWidth: StyleSheet.hairlineWidth },
-  tab: { justifyContent: 'center', minHeight: 44, borderBottomWidth: 2 },
   tableRow: { flexDirection: 'row', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 9 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, marginBottom: -12 },
   toggle: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },

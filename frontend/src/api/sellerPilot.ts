@@ -1,6 +1,7 @@
 import { apiRequest, API_URL } from './client';
 import { ChatData, PriceProposal, ProductDraft, ProductEditProposal, ManagementData, StorePage, StoreProduct, StoreOrder, OrderDetail, OrderChanges, ConversationSummary, ConversationDetail } from './types';
 import { createMessageId, recoverChatRequest } from './chatRequests';
+import type { AppLanguage } from '../i18n/languages';
 import type { ProductDetail, ProductChanges } from './types';
 
 export function decideProductEdit(id: number, decision: 'confirm' | 'reject') {
@@ -9,7 +10,8 @@ export function decideProductEdit(id: number, decision: 'confirm' | 'reject') {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-export async function sendSellerMessage(message: string, signal?: AbortSignal, conversationId?: string | null, requestId = createMessageId(), retry = false) {
+export async function sendSellerMessage(message: string, signal?: AbortSignal, conversationId?: string | null, requestId = createMessageId(), retry = false,
+  spoken: { language?: AppLanguage; source?: string } = {}) {
   if (retry) {
     const recovered = await recoverChatRequest(requestId, signal);
     if (recovered) return recovered;
@@ -17,7 +19,9 @@ export async function sendSellerMessage(message: string, signal?: AbortSignal, c
   return apiRequest<ChatData>('/chat', {
     method: 'POST',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ message, conversation_id: conversationId || null, request_id: requestId }),
+    // A question the app offered is sent as its Vietnamese source plus the text the seller saw.
+    body: JSON.stringify({ message: spoken.source ?? message, conversation_id: conversationId || null, request_id: requestId,
+      language: spoken.language, display_text: spoken.source && spoken.source !== message ? message : undefined }),
     signal,
     // The first inference can include loading Qwen from the external HDD.
     timeoutMs: 320_000,

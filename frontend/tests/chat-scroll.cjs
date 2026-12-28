@@ -2,7 +2,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {qaFetch,useQaServer}=require('./qa-server.cjs');
+const {qaFetch,useQaServer,enterApp}=require('./qa-server.cjs');
 const output=path.resolve(__dirname,'../../docs/evaluations/chat-scroll');
 fs.mkdirSync(output,{recursive:true});
 let browser,page;
@@ -16,9 +16,10 @@ let browser,page;
  await page.route('**/api/v1/chat',async route=>{
   const response=await qaFetch(route);const body=await response.json();
   body.data.answer=`Câu trả lời dài ${++turn}\n\n`+Array.from({length:65},(_,i)=>`Mục ${i+1}: Ưu tiên kiểm tra số liệu và sản phẩm cần xử lý trong shop.`).join('\n\n');
+  body.data.report=null; // Answers with a chart open at the chart; plain long answers follow the bottom.
   await route.fulfill({response,json:body});
  });
- await page.goto(process.env.QA_APP_URL || 'http://127.0.0.1:5174',{waitUntil:'networkidle'});
+ await page.goto(process.env.QA_APP_URL || 'http://127.0.0.1:5174',{waitUntil:'networkidle'});await enterApp(page);
  await page.getByRole('tab',{name:'SellerPilot',exact:true}).click();
  const input=page.getByRole('textbox',{name:'Nhắn cho SellerPilot'});
  const send=page.getByRole('button',{name:'Gửi tin nhắn',exact:true});

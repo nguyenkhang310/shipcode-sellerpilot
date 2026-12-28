@@ -1,93 +1,103 @@
-import { dockContentInset } from '../../components/layout/dockGeometry';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Image, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ManagementData } from '../../api/types';
+import { ASSISTANT_LOGO } from '../../components/layout/navItems';
+import { useBottomInset, useWideLayout } from '../../components/layout/useLayout';
 import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
+import { SectionHead } from '../../components/ui/SectionHead';
+import { Tap } from '../../components/ui/Tap';
+import type { AskQuestion } from '../assistant/question';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
-import { OrderDistribution } from './ManagementCharts';
-import { count } from './formatters';
 import { ActionQueue } from './ActionQueue';
+import { matchesPeriod } from './dates';
+import { OrderDistribution } from './ManagementCharts';
 import { PerformanceOverview } from './PerformanceOverview';
 import { PeriodPicker } from './PeriodPicker';
-import { matchesPeriod } from './dates';
 
-export { money, count } from './formatters';
 export type ManagementRoute = { kind: 'products' | 'orders' | 'inventory' | 'tasks' | 'settings'; status?: string };
 type Props = {
   data: ManagementData | null; loading: boolean; refreshing: boolean; error: string; days: number;
   selectedDate: string | null; onDate: (date: string) => void; reduceMotion: boolean;
   onDays: (days: number) => void; onRefresh: () => void; onPullRefresh: () => void;
-  onOpen: (route: ManagementRoute) => void; onAsk: (message: string) => void;
+  onOpen: (route: ManagementRoute) => void; onAsk: AskQuestion;
   onStore: (path: string) => void;
 };
 
 export function DashboardScreen({ data, loading, refreshing, error, days, selectedDate, onDate, reduceMotion, onDays, onRefresh, onPullRefresh, onOpen, onAsk, onStore }: Props) {
-  const { ui, IOS, BRAND, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
+  const { ui, IOS, BRAND } = useTheme();
+  const { t, tr, count, decimal, time, today } = useI18n();
+  const wide = useWideLayout(), bottomInset = useBottomInset();
   const ready = matchesPeriod(data, days, selectedDate);
-  const ink = IOS.label, muted = isDark ? '#A8ADB7' : '#737B88';
-  const line = isDark ? '#30343E' : '#E8EBEF', card = isDark ? '#1C1D22' : '#FFFFFF';
-  const accent = isDark ? '#C2D6EE' : BRAND.navy;
-  const block = { backgroundColor: card, borderColor: line };
-  const date = (value: string) => value.slice(8, 10) + '/' + value.slice(5, 7);
-  const range = selectedDate ? date(selectedDate) : ready && data ? date(data.from_date) + (data.from_date === data.to_date ? '' : ' – ' + date(data.to_date)) : days === 1 ? 'Hôm nay' : days + ' ngày';
-  const analysisMessage = selectedDate && ready && data
-    ? `Phân tích số liệu tôi đang xem ngày ${selectedDate}: giá trị đơn hợp lệ ${data.order_value_vnd} đồng, ${data.order_count} đơn, giá trị đơn đã giao ${data.delivered_value_vnd} đồng, ${data.cancelled_count} đơn hủy/hoàn. Đây là số liệu của ngày đã chọn, không thay bằng số hôm nay. Đề xuất kế hoạch 7 ngày tới và cách đo kết quả; không coi giá trị đơn là lợi nhuận.`
-    : `Phân tích số liệu ${days} ngày qua và lập kế hoạch kinh doanh 7 ngày tới. Chọn sản phẩm ưu tiên, lịch làm và cách đo kết quả.`;
+  const askForPlan = () => selectedDate && ready && data
+    ? onAsk('Phân tích số liệu tôi đang xem ngày {date}: giá trị đơn hợp lệ {value} đồng, {orders} đơn, giá trị đơn đã giao {delivered} đồng, {cancelled} đơn hủy/hoàn. Đây là số liệu của ngày đã chọn, không thay bằng số hôm nay. Đề xuất kế hoạch 7 ngày tới và cách đo kết quả; không coi giá trị đơn là lợi nhuận.',
+      { date: selectedDate, value: data.order_value_vnd, orders: data.order_count, delivered: data.delivered_value_vnd, cancelled: data.cancelled_count })
+    : onAsk('Phân tích số liệu {days} ngày qua và lập kế hoạch kinh doanh 7 ngày tới. Chọn sản phẩm ưu tiên, lịch làm và cách đo kết quả.', { days });
+  const status = error ? t('Chưa đồng bộ') : data ? t('Cập nhật {time}', { time: time(data.updated_at) }) : t('Đang kết nối');
 
-  return <ScrollView testID="management-scroll" showsVerticalScrollIndicator={false}
-    contentContainerStyle={[ui.scroll, { paddingTop: 10, paddingBottom: dockContentInset(insets.bottom) }]}
-    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={accent} />}>
-    <View style={[ui.between, { alignItems: 'flex-start', marginBottom: 18 }]}>
-      <View style={ui.grow}><Text accessibilityRole="header" style={[s.title, { color: ink }]}>Quản lý</Text>
-        <Text style={[s.meta, { color: muted, marginTop: 5 }]}>{new Date().toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long' })}</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Đồng bộ số liệu" accessibilityState={{ disabled: loading, busy: loading }} onPress={onRefresh} disabled={loading} style={[s.iconButton, block]}>
-        <Ionicons name="refresh-outline" size={20} color={accent} />
-      </Pressable>
-    </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Thông tin shop đang kết nối" onPress={() => onOpen({ kind: 'settings' })} style={[s.shop, block]}>
-      <View style={[s.shopMark, { backgroundColor: isDark ? '#293341' : '#F1F4F8' }]}><Ionicons name="storefront-outline" size={20} color={accent} /></View>
-      <View style={ui.grow}><Text numberOfLines={1} style={[s.shopName, { color: ink }]}>{data?.shop.name || 'Gian hàng của bạn'}</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}><View style={[ui.dot, { width: 5, height: 5 }, (!data || Boolean(error)) && { backgroundColor: muted }]} /><Text style={[s.meta, { color: muted }]}>{error ? 'Chưa đồng bộ' : data ? 'Shop nội bộ · Đã kết nối' : 'Đang kết nối'}</Text></View></View>
-      <Ionicons name="chevron-forward" size={15} color={muted} />
-    </Pressable>
-    {error && !data ? <View style={ui.errorCard}><Text style={ui.error}>{error}</Text><Pressable accessibilityRole="button" onPress={onRefresh} style={ui.secondaryButton}><Text style={ui.secondaryText}>Thử kết nối lại</Text></Pressable></View> : null}
-    <View style={[s.section, { marginTop: 24 }]}><Text style={[s.heading, { color: ink }]}>Hiệu quả kinh doanh</Text><Text style={[s.meta, { color: muted, flexShrink: 0 }]}>{range}</Text></View>
-    <PeriodPicker days={days} date={selectedDate} onDays={onDays} onDate={onDate} reduceMotion={reduceMotion} />
-    {data ? <>
-      <PerformanceOverview data={data} days={days} selectedDate={selectedDate} loading={loading} refreshing={refreshing} error={error} onOpen={onOpen} />
-      <View style={s.section}><Text style={[s.heading, { color: ink }]}>Việc cần làm</Text><Pressable accessibilityRole="button" onPress={() => onOpen({ kind: 'tasks' })} style={s.link}><Text style={[s.meta, { color: accent, fontWeight: '600' }]}>Xem tất cả</Text><Ionicons name="chevron-forward" size={12} color={accent} /></Pressable></View>
-      <ActionQueue data={data} stale={Boolean(error)} onOpen={onOpen} />
-      <Text style={[s.meta, { color: muted, marginTop: 7 }]}>Đang chờ xử lý trên toàn shop</Text>
-      <OrderDistribution data={data} days={days} selectedDate={selectedDate} pending={!ready} />
-      <View style={s.section}><Text style={[s.heading, { color: ink }]}>Sản phẩm nổi bật</Text><Pressable accessibilityRole="button" onPress={() => onOpen({ kind: 'products' })} style={s.link}><Text style={[s.meta, { color: accent, fontWeight: '600' }]}>Danh mục</Text><Ionicons name="chevron-forward" size={12} color={accent} /></Pressable></View>
-      <View style={[s.products, block]}>
-        <View style={[ui.between, { padding: 15, borderBottomWidth: data.top_products.length ? 1 : 0, borderColor: line }]}>
-          <Text style={[s.meta, { color: muted }]}>{count(data.active_products)} đang bán</Text><Text style={[s.meta, { color: muted }]}><Text style={{ color: '#B88227' }}>★ </Text>{data.shop.rating > 0 ? data.shop.rating.toFixed(1) + ' / 5' : 'Chưa có đánh giá'}</Text>
-        </View>
-        {data.top_products.slice(0, 3).map((product, index) => <Pressable key={product.id} accessibilityRole="button" onPress={() => onStore('/product/' + product.id)} style={[s.product, index > 0 && { borderTopWidth: 1, borderColor: line }]}>
-          <Text style={[s.rank, { color: muted }]}>{String(index + 1).padStart(2, '0')}</Text><ProductThumbnail uri={product.image_url} size={48} radius={9} label={'Ảnh ' + product.name} />
-          <View style={ui.grow}><Text numberOfLines={2} style={[ui.productName, { fontSize: 15, lineHeight: 22 }]}>{product.name}</Text><Text style={[s.meta, { color: muted, marginTop: 4 }]}>{count(product.sold_count)} đã bán · Lũy kế</Text></View>
-          <Ionicons name="chevron-forward" size={13} color={muted} />
-        </Pressable>)}
+  const products = data ? <View>
+    <SectionHead title={t('Sản phẩm nổi bật')} action={t('Danh mục')} onPress={() => onOpen({ kind: 'products' })} />
+    <View style={ui.grouped}>
+      {data.top_products.slice(0, 3).map((product, index) => <View key={product.id}>
+        {index ? <View style={[ui.separator, { marginLeft: 84 }]} /> : null}
+        <Tap accessibilityRole="button" onPress={() => onStore('/product/' + product.id)} style={s.product}>
+          <ProductThumbnail uri={product.image_url} size={52} radius={14} label={t('Ảnh {name}', { name: product.name })} />
+          <View style={ui.grow}><Text numberOfLines={2} style={ui.productName}>{product.name}</Text><Text style={[ui.caption, { marginTop: 2 }]}>{t('{count} đã bán · Lũy kế', { count: count(product.sold_count) })}</Text></View>
+          <Ionicons name="chevron-forward" size={16} color={IOS.tertiary} />
+        </Tap>
+      </View>)}
+      <View style={[ui.between, { paddingHorizontal: 18, minHeight: 50 }, data.top_products.length > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: IOS.separator }]}>
+        <Text style={ui.caption}>{t('{count} đang bán', { count: count(data.active_products) })}</Text>
+        <Text style={ui.caption}>{data.shop.rating > 0 ? <><Text style={{ color: IOS.amber }}>★ </Text>{decimal(data.shop.rating)} / 5</> : t('Chưa có đánh giá')}</Text>
       </View>
-      <Pressable accessibilityRole="button" disabled={!ready || loading || Boolean(error)} onPress={() => onAsk(analysisMessage)} style={[s.advisor, { borderColor: isDark ? '#B767374D' : '#EDB48D', backgroundColor: BRAND.orangeSoft, opacity: !ready || loading || error ? .5 : 1 }]}>
-        <Ionicons name="analytics-outline" size={20} color={BRAND.orangeInk} /><Text style={[s.meta, { color: BRAND.orangeInk, fontWeight: '600', flex: 1 }]}>Phân tích & lập kế hoạch</Text><Ionicons name="arrow-forward" size={17} color={BRAND.orangeInk} />
-      </Pressable>
-      <Text style={[s.meta, { color: muted, textAlign: 'center', marginTop: 17 }]}>{error ? 'Chưa đồng bộ số liệu mới' : 'Cập nhật ' + new Date(data.updated_at).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })}</Text>
-    </> : <View style={[s.revenue, block, { minHeight: 260, justifyContent: 'center', alignItems: 'center', gap: 12 }]}>{loading ? <ActivityIndicator color={accent} /> : <Ionicons name="storefront-outline" size={30} color={muted} />}<Text style={[s.meta, { color: muted }]}>{loading ? 'Đang lấy số liệu từ shop…' : 'Kết nối shop để xem số liệu'}</Text></View>}
+    </View>
+  </View> : null;
+  const advisor = <Tap accessibilityRole="button" accessibilityLabel={t('Phân tích & lập kế hoạch')} disabled={!ready || loading || Boolean(error)} onPress={askForPlan}
+    style={[ui.card, s.advisor, { opacity: !ready || loading || error ? .5 : 1 }]}>
+    <Image source={ASSISTANT_LOGO} resizeMode="contain" style={{ width: 46, height: 46, borderRadius: 23 }} />
+    <View style={ui.grow}><Text style={ui.listTitle}>{t('Phân tích & lập kế hoạch')}</Text><Text style={ui.caption}>{t('SellerPilot đọc số liệu kỳ này và gợi ý việc nên làm.')}</Text></View>
+    <Ionicons name="arrow-forward" size={19} color={BRAND.orangeInk} />
+  </Tap>;
+
+  const sync = <Tap accessibilityRole="button" accessibilityLabel={t('Đồng bộ số liệu')} accessibilityState={{ disabled: loading, busy: loading }} onPress={onRefresh} disabled={loading} style={ui.link}>
+    <Text accessibilityLiveRegion="polite" style={[ui.caption, error ? { color: IOS.red } : null]}>{status}</Text>
+    <View style={{ width: 26, alignItems: 'flex-end' }}><Ionicons name="refresh-outline" size={18} color={error ? IOS.red : BRAND.orangeInk} /></View>
+  </Tap>;
+  return <ScrollView testID="management-scroll" showsVerticalScrollIndicator={false}
+    contentContainerStyle={[ui.scroll, { paddingTop: 6, paddingBottom: bottomInset }, wide && s.wide]}
+    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={BRAND.orangeInk} />}>
+    {wide ? null : <View style={[ui.between, { marginBottom: 14, alignItems: 'flex-end' }]}>
+      <View style={ui.grow}><Text accessibilityRole="header" style={ui.title}>{t('Quản lý')}</Text>
+        <Text style={ui.caption}>{today()}</Text></View>
+      {sync}
+    </View>}
+    {error && !data ? <View style={ui.errorCard}><Text style={ui.error}>{tr(error)}</Text><Tap accessibilityRole="button" onPress={onRefresh} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Thử kết nối lại')}</Text></Tap></View> : null}
+    <View style={wide && [ui.between, { alignItems: 'flex-start' }]}>
+      <View style={wide && { width: 520 }}><PeriodPicker days={days} date={selectedDate} onDays={onDays} onDate={onDate} reduceMotion={reduceMotion} /></View>
+      {wide ? sync : null}
+    </View>
+    {data ? <View style={wide && s.columns}>
+      <View style={wide && { flex: 1.45, minWidth: 0 }}>
+        <PerformanceOverview data={data} days={days} selectedDate={selectedDate} loading={loading} refreshing={refreshing} error={error} onOpen={onOpen} />
+        {wide ? <>{products}{advisor}</> : null}
+      </View>
+      <View style={wide && { flex: 1, minWidth: 0 }}>
+        <SectionHead title={t('Việc cần làm')} action={t('Xem tất cả')} onPress={() => onOpen({ kind: 'tasks' })} style={wide && { marginTop: 0 }} />
+        <ActionQueue data={data} stale={Boolean(error)} onOpen={onOpen} />
+        <SectionHead title={t('Trạng thái đơn')} />
+        <OrderDistribution data={data} days={days} selectedDate={selectedDate} pending={!ready} />
+      </View>
+      {wide ? null : <>{products}{advisor}</>}
+    </View> : <View style={[ui.card, { minHeight: 260, justifyContent: 'center', alignItems: 'center', gap: 12 }]}>
+      {loading ? <ActivityIndicator color={BRAND.orangeInk} /> : <Ionicons name="storefront-outline" size={30} color={IOS.tertiary} />}
+      <Text style={ui.caption}>{loading ? t('Đang lấy số liệu từ shop…') : t('Kết nối shop để xem số liệu')}</Text>
+    </View>}
   </ScrollView>;
 }
 
 const s = StyleSheet.create({
-  title: { fontSize: 29, lineHeight: 36, fontWeight: '700', letterSpacing: -.9 },
-  meta: { fontSize: 14, lineHeight: 21 }, iconButton: { width: 44, height: 44, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  shop: { flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: StyleSheet.hairlineWidth, borderRadius: 19, padding: 13 },
-  shopMark: { width: 39, height: 39, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }, shopName: { fontSize: 15, fontWeight: '600' },
-  section: { marginTop: 21, marginBottom: 10, minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  heading: { fontSize: 18, fontWeight: '600', letterSpacing: -.3, flexShrink: 1 }, link: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 3 },
-  revenue: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, padding: 19 },
-  products: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' }, product: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14, paddingHorizontal: 12 }, rank: { fontSize: 11, fontVariant: ['tabular-nums'] },
-  advisor: { marginTop: 18, borderWidth: 1, borderRadius: 14, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 15 },
+  wide: { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: 32 },
+  columns: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
+  product: { minHeight: 80, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13, paddingHorizontal: 18 },
+  advisor: { marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 14 },
 });

@@ -9,6 +9,7 @@ import { ExtensionShell } from './integrations/ExtensionShell';
 import { AuthProvider } from './features/auth/AuthProvider';
 import { AuthGate } from './features/auth/AuthGate';
 import { warmBrandAssets } from './components/ui/brandAssets';
+import { LanguageProvider } from './i18n/LanguageProvider';
 import { LivePreferencesProvider } from './features/assistant/live/preferences';
 
 export default function App() {
@@ -39,10 +40,10 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider><ThemeProvider darkMode={darkMode} desktop={isShopeeExtension()}>
+    <SafeAreaProvider><LanguageProvider><ThemeProvider darkMode={darkMode} desktop={isShopeeExtension()}>
       {isShopeeExtension() ? <ExtensionShell /> : <AuthProvider><AuthGate><LivePreferencesProvider>
         <AppShell darkMode={darkMode} onDarkModeChange={changeDarkMode} />
       </LivePreferencesProvider></AuthGate></AuthProvider>}
-    </ThemeProvider></SafeAreaProvider>
+    </ThemeProvider></LanguageProvider></SafeAreaProvider>
   );
 }

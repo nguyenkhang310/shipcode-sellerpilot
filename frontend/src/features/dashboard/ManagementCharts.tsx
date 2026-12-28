@@ -2,98 +2,106 @@ import { useRef, useState } from 'react';
 import { Pressable, Text, View, ViewInstance } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { ManagementData } from '../../api/types';
+import { axisFont, axisGutter } from '../../components/ui/axis';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
-import { count, money } from './formatters';
-
-function shortMoney(value: number) {
-  if (value >= 1_000_000_000) return (value / 1_000_000_000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tỷ';
-  if (value >= 1_000_000) return (value / 1_000_000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tr';
-  if (value >= 1_000) return (value / 1_000).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) + ' k';
-  return String(value);
-}
-function pointLabel(date: string, hourly: boolean) {
-  return hourly ? date.slice(11, 16) : date.slice(8, 10) + '/' + date.slice(5, 7);
-}
 
 type ChartProps = { data: ManagementData; days: number; pending: boolean; selectedDate?: string | null };
+const HEIGHT = 178, TOP = 12, BASELINE = 144;
+
+function niceCeiling(max: number) {
+  if (max <= 1) return 1;
+  const base = 10 ** Math.floor(Math.log10(max));
+  return ([1, 1.5, 2, 3, 4, 5, 6, 8, 10].find(step => step * base >= max) ?? 10) * base;
+}
 
 export function SalesTrend({ data, days, pending, selectedDate }: ChartProps) {
-  const { ui, IOS, isDark, BRAND } = useTheme();
+  const { ui, IOS, BRAND } = useTheme();
+  const { t, money, shortMoney, shortDay } = useI18n();
   const [selection, setSelection] = useState<{ period: string; index: number } | null>(null);
+  const [width, setWidth] = useState(0);
   const chart = useRef<ViewInstance>(null);
   const series = pending ? [] : data.series;
+  const hourly = days === 1;
+  const pointLabel = (date: string) => hourly ? date.slice(11, 16) : shortDay(date);
   const period = selectedDate || days + ':' + data.from_date;
   const selected = selection?.period === period ? selection.index : null;
   const index = selected === null ? null : Math.min(selected, series.length - 1);
-  const max = Math.max(1, ...series.map(point => point.value));
-  const ceiling = max === 1 ? 1 : Math.ceil(max / 10 ** Math.floor(Math.log10(max))) * 10 ** Math.floor(Math.log10(max));
-  const points = series.map((point, i) => ({ x: 44 + i * 270 / Math.max(1, series.length - 1), y: 135 - point.value / ceiling * 115 }));
-  // Control points share endpoint y values: softer joins without inventing
-  // peaks/negative values between observed data points.
-  const path = points.map((point, i) => {
-    const previous = points[i - 1];
-    if (!previous) return `M${point.x},${point.y}`;
-    const mid = (previous.x + point.x) / 2;
-    return `C${mid},${previous.y} ${mid},${point.y} ${point.x},${point.y}`;
-  }).join(' ');
-  const dark = isDark;
-  const accent = BRAND.orange;
-  const captionColor = IOS.secondary;
-  const valueColor = IOS.label;
+  const ceiling = niceCeiling(Math.max(1, ...series.map(point => point.value)));
+  const ticks = [0, .5, 1].map(part => ({ part, label: pending ? '—' : shortMoney(ceiling * part) }));
+  const left = axisGutter(ticks.map(tick => tick.label));
+  const right = Math.max(left + 1, width - 6);
+  const step = (right - left) / Math.max(1, series.length - 1);
+  // Straight segments: a smoothed curve would suggest values between observations.
+  const points = series.map((point, i) => ({ x: left + i * step, y: BASELINE - point.value / ceiling * (BASELINE - TOP) }));
+  const path = points.map((point, i) => `${i ? 'L' : 'M'}${point.x},${point.y}`).join(' ');
   const focus = index !== null && index >= 0 ? points[index] : null;
   const picked = index !== null && index >= 0 ? series[index] : null;
-  const marks = series.length ? [...new Set([0, Math.floor((series.length - 1) / 2), series.length - 1])].filter(i => i >= 0) : [];
-  return <View style={{ marginTop: 16 }}>
-    <View style={[ui.between, { minHeight: 25, marginBottom: 4 }]}><Text style={[ui.caption, { color: captionColor }]}>{picked ? pointLabel(picked.date, days === 1) : days === 1 ? 'Theo giờ · ' + (selectedDate ? selectedDate.slice(8) + '/' + selectedDate.slice(5, 7) : 'Hôm nay') : 'Theo ngày · ' + days + ' ngày'}</Text><Text style={[ui.caption, { fontWeight: '600', color: valueColor }]}>{picked ? money(picked.value) : pending ? '—' : 'VND'}</Text></View>
-    <Pressable disabled={pending || !series.length} ref={chart} testID="sales-chart" accessibilityRole="adjustable" accessibilityState={{ disabled: pending || !series.length }} accessibilityLabel="Biểu đồ giá trị đơn hàng" aria-valuemin={0} aria-valuemax={Math.max(0, series.length - 1)} aria-valuenow={index ?? 0} aria-valuetext={pending ? 'Chưa có số liệu kỳ này' : picked ? pointLabel(picked.date, days === 1) + ': ' + money(picked.value) : 'Chọn mốc để xem giá trị đơn hàng'} accessibilityActions={[{ name: 'increment', label: 'Mốc tiếp theo' }, { name: 'decrement', label: 'Mốc trước' }]}
+  const marks = series.length ? [...new Set([0, Math.floor((series.length - 1) / 2), series.length - 1])] : [];
+  const empty = pending || !series.length;
+  return <View>
+    <View style={[ui.between, { minHeight: 24, marginBottom: 6 }]}>
+      <Text style={[ui.caption, { fontSize: 13 }]}>{picked ? pointLabel(picked.date) : hourly ? t('Theo giờ') + ' · ' + (selectedDate ? shortDay(selectedDate) : t('Hôm nay')) : t('Theo ngày') + ' · ' + t('{days} ngày', { days })}</Text>
+      <Text style={[ui.caption, { fontSize: 13 }, picked && { fontWeight: '600', color: IOS.label }]}>{picked ? money(picked.value) : pending ? '—' : 'VND'}</Text>
+    </View>
+    <Pressable disabled={empty} ref={chart} testID="sales-chart" accessibilityRole="adjustable" accessibilityState={{ disabled: empty }} accessibilityLabel={t('Biểu đồ giá trị đơn hàng')}
+      aria-valuemin={0} aria-valuemax={Math.max(0, series.length - 1)} aria-valuenow={index ?? 0}
+      aria-valuetext={pending ? t('Chưa có số liệu kỳ này') : picked ? pointLabel(picked.date) + ': ' + money(picked.value) : t('Chọn mốc để xem giá trị đơn hàng')}
+      accessibilityActions={[{ name: 'increment', label: t('Mốc tiếp theo') }, { name: 'decrement', label: t('Mốc trước') }]}
       onAccessibilityAction={event => {
-        if (pending || !series.length) return;
+        if (empty) return;
         setSelection({ period, index: Math.max(0, Math.min(series.length - 1, (selected ?? 0) + (event.nativeEvent.actionName === 'increment' ? 1 : -1))) });
       }}
+      onLayout={event => setWidth(Math.floor(event.nativeEvent.layout.width))}
       onPress={event => {
         const pageX = event.nativeEvent.pageX;
         // SVG children report different local origins. Measure the whole plot
         // so taps resolve to the same time slot on iOS and web.
-        chart.current?.measureInWindow((left, _top, width) => {
-          if (!width || !Number.isFinite(pageX)) return;
-          setSelection({ period, index: Math.max(0, Math.min(series.length - 1, Math.round(((pageX - left) / width * 324 - 44) / 270 * (series.length - 1)))) });
+        chart.current?.measureInWindow((origin, _top, measured) => {
+          if (!measured || !Number.isFinite(pageX)) return;
+          setSelection({ period, index: Math.max(0, Math.min(series.length - 1, Math.round((pageX - origin - left) / step))) });
         });
-      }}>
-      <Svg width="100%" height={170} viewBox="0 0 324 170">
-        <Defs><LinearGradient id="sales-shade" x1={0} y1={0} x2={0} y2={1}><Stop offset={0} stopColor={accent} stopOpacity={0.22} /><Stop offset={1} stopColor={accent} stopOpacity={0.015} /></LinearGradient></Defs>
-        {[0, .5, 1].map(part => <ViewlessGrid key={part} y={135 - part * 115} label={pending ? '—' : shortMoney(ceiling * part)} dark={dark} />)}
-        {points.length ? <><Path d={path + ` L${points[points.length - 1]!.x},135 L44,135 Z`} fill="url(#sales-shade)" /><Path d={path} stroke={accent} strokeWidth={2.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />{points.length === 1 ? <Circle cx={44} cy={points[0]!.y} r={4} fill={accent} /> : null}</> : null}
-        {focus ? <><Line x1={focus.x} x2={focus.x} y1={15} y2={135} stroke={accent} strokeDasharray="3 4" /><Circle cx={focus.x} cy={focus.y} r={5} fill="#D9A53B" stroke={dark ? '#1C2330' : '#FFF'} strokeWidth={2} /></> : null}
-        {marks.map(i => <SvgText key={i} x={points[i]!.x} y={160} fontSize={12} fill={captionColor} textAnchor={i === 0 ? 'start' : i === series.length - 1 ? 'end' : 'middle'}>{pointLabel(series[i]!.date, days === 1)}</SvgText>)}
-      </Svg>
+      }} style={{ height: HEIGHT }}>
+      {width > 0 ? <Svg width={width} height={HEIGHT}>
+        <Defs><LinearGradient id="sales-shade" x1={0} y1={0} x2={0} y2={1}><Stop offset={0} stopColor={BRAND.orange} stopOpacity={0.2} /><Stop offset={1} stopColor={BRAND.orange} stopOpacity={0} /></LinearGradient></Defs>
+        {ticks.map(({ part, label }) => {
+          const y = BASELINE - part * (BASELINE - TOP);
+          return [<Line key={'line' + part} x1={left} x2={right} y1={y} y2={y} stroke={IOS.separator} />,
+            <SvgText key={'label' + part} x={left - 8} y={y + 4} textAnchor="end" fontSize={11} fontFamily={axisFont} fill={IOS.secondary}>{label}</SvgText>];
+        })}
+        {points.length > 1 ? <><Path d={path + ` L${right},${BASELINE} L${left},${BASELINE} Z`} fill="url(#sales-shade)" /><Path d={path} stroke={BRAND.orange} strokeWidth={2.25} fill="none" strokeLinecap="round" strokeLinejoin="round" /></>
+          : points.length ? <Circle cx={left} cy={points[0]!.y} r={4} fill={BRAND.orange} /> : null}
+        {focus ? <><Line x1={focus.x} x2={focus.x} y1={TOP} y2={BASELINE} stroke={IOS.tertiary} strokeDasharray="3 4" /><Circle cx={focus.x} cy={focus.y} r={5} fill={BRAND.orangeInk} stroke={IOS.card} strokeWidth={2} /></> : null}
+        {marks.map(i => <SvgText key={i} x={points[i]!.x} y={BASELINE + 22} fontSize={12} fontFamily={axisFont} fill={IOS.secondary} textAnchor={i === 0 ? 'start' : i === series.length - 1 ? 'end' : 'middle'}>{pointLabel(series[i]!.date)}</SvgText>)}
+      </Svg> : null}
     </Pressable>
   </View>;
 }
-function ViewlessGrid({ y, label, dark }: { y: number; label: string; dark: boolean }) {
-  return <><Line x1={44} x2={314} y1={y} y2={y} stroke={dark ? '#344052' : '#E7ECF2'} strokeDasharray="3 5" /><SvgText x={0} y={y + 3} fontSize={11} fill={dark ? '#A5ADBA' : '#748091'}>{label}</SvgText></>;
-}
 
 export function OrderDistribution({ data, days, pending, selectedDate }: ChartProps) {
-  const { ui, isDark } = useTheme();
+  const { ui, IOS, BRAND } = useTheme();
+  const { t, count, shortDay } = useI18n();
   const counts = pending ? {} : data.order_status_counts || {};
   const groups = [
-    { label: 'Chờ xử lý', value: (counts.pending || 0) + (counts.paid || 0), color: '#DDB451' },
-    { label: 'Đang giao', value: counts.shipped || 0, color: '#648CB6' },
-    { label: 'Đã giao', value: counts.delivered || 0, color: '#66A28A' },
-    { label: 'Hủy / Hoàn', value: (counts.cancelled || 0) + (counts.returned || 0), color: '#B7BDC8' },
-  ];
+    { label: 'Chờ xử lý', value: (counts.pending || 0) + (counts.paid || 0), color: BRAND.orange },
+    { label: 'Đang giao', value: counts.shipped || 0, color: '#6E9FD6' },
+    { label: 'Đã giao', value: counts.delivered || 0, color: '#4FAE86' },
+    { label: 'Hủy / Hoàn', value: (counts.cancelled || 0) + (counts.returned || 0), color: IOS.tertiary },
+  ] as const;
   const total = groups.reduce((sum, group) => sum + group.value, 0);
-  return <View testID="order-distribution" style={[ui.distributionCard, { borderRadius: 24, padding: 19 }]}>
-    <View style={[ui.between, { marginBottom: 14 }]}><Text style={ui.listTitle}>Trạng thái đơn</Text><Text style={ui.caption}>{selectedDate ? selectedDate.slice(8) + '/' + selectedDate.slice(5, 7) : days === 1 ? 'Hôm nay' : days + ' ngày'}</Text></View>
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, minHeight: 38 }} accessibilityLabel={pending ? 'Chưa có số liệu kỳ này' : count(total) + ' đơn trong kỳ'}>
-      <Text style={[ui.metricValue, { fontSize: 29, marginVertical: 0, letterSpacing: -.8 }]}>{pending ? '—' : count(total)}</Text><Text style={ui.caption}>đơn trong kỳ</Text>
+  return <View testID="order-distribution" style={ui.card}>
+    <View style={ui.between} accessible accessibilityLabel={pending ? t('Chưa có số liệu kỳ này') : t('{count} đơn trong kỳ', { count: count(total) })}>
+      <Text style={[ui.metricValue, { fontSize: 28, lineHeight: 34 }]}>{pending ? '—' : count(total)}<Text style={[ui.caption, { fontWeight: '400', letterSpacing: 0 }]}>  {t('đơn trong kỳ')}</Text></Text>
+      <Text style={ui.caption}>{selectedDate ? shortDay(selectedDate) : days === 1 ? t('Hôm nay') : t('{days} ngày', { days })}</Text>
     </View>
-    <View style={{ flexDirection: 'row', gap: 3, height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: isDark ? '#303A49' : '#EDF0F4', marginTop: 10, marginBottom: 21 }}>
-      {!pending && total > 0 ? groups.filter(group => group.value > 0).map(group => <View key={group.label} style={{ flex: group.value, backgroundColor: group.color, borderRadius: 3 }} />) : null}
+    <View style={{ flexDirection: 'row', gap: 3, height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: IOS.fill, marginTop: 14, marginBottom: 8 }}>
+      {!pending && total > 0 ? groups.filter(group => group.value > 0).map(group => <View key={group.label} style={{ flex: group.value, backgroundColor: group.color }} />) : null}
     </View>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 18 }}>{groups.map(group => <View key={group.label} style={{ width: '50%', paddingRight: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 22 }}><View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: group.color }} /><Text style={[ui.caption, { fontSize: 13, lineHeight: 19 }]}>{group.label}</Text></View>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 7, marginLeft: 12, minHeight: 28 }}><Text style={[ui.productName, { fontSize: 19, fontWeight: '600', fontVariant: ['tabular-nums'] }]}>{pending ? '—' : count(group.value)}</Text><Text style={[ui.caption, { fontSize: 12 }]}>{!pending && total > 0 ? Math.round(group.value / total * 100) + '%' : ' '}</Text></View>
-    </View>)}</View>
+    {groups.map((group, index) => <View key={group.label} style={[ui.row, { gap: 10, minHeight: 42, borderTopWidth: index ? 1 : 0, borderColor: IOS.separator }]}>
+      <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: group.color }} />
+      <Text style={[ui.caption, ui.grow, { fontSize: 15, color: IOS.label }]}>{t(group.label)}</Text>
+      <Text style={[ui.caption, { fontVariant: ['tabular-nums'] }]}>{!pending && total > 0 ? Math.round(group.value / total * 100) + '%' : ''}</Text>
+      <Text style={{ minWidth: 34, textAlign: 'right', fontSize: 16, lineHeight: 22, fontWeight: '600', color: IOS.label, fontVariant: ['tabular-nums'] }}>{pending ? '—' : count(group.value)}</Text>
+    </View>)}
   </View>;
 }

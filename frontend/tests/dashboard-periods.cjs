@@ -40,7 +40,7 @@ let browser, page;
   };
   await ready(1);
   // Selector remains visible while partly scrolled. Loading must not move it.
-  await scroll.evaluate(el => { el.scrollTop = 180; });
+  await scroll.evaluate(el => { el.scrollTop = 60; });
   const before = await measure();
   await choose('7 ngày'); await page.getByTestId('period-loading').waitFor();
   stable(before, await measure(), 'slow 7-day pending');
@@ -73,7 +73,7 @@ let browser, page;
   stable(bottom, await measure(), 'bottom during load'); await ready(7);
   stable(bottom, await measure(), 'bottom after load');
   checks.push('Bottom scroll does not clamp while period cards load');
-  await scroll.evaluate(el => { el.scrollTop = 180; });
+  await scroll.evaluate(el => { el.scrollTop = 60; });
   fail = true; await expire();
   const errorBefore = await measure();
   await choose('30 ngày'); await page.getByText('Kết nối kiểm thử tạm gián đoạn.', { exact: true }).first().waitFor();

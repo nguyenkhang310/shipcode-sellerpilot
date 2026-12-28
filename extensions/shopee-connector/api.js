@@ -28,6 +28,7 @@ async function backend(path, options = {}, signal) {
   if (!response.ok) {
     let msg = 'Kết nối AI chưa sẵn sàng.';
     if (typeof body.detail === 'string') msg = body.detail;
+    else if (typeof body.detail?.message === 'string') msg = body.detail.message;
     else if (Array.isArray(body.detail)) msg = body.detail.map(e => `${e.loc?.slice(1).join('.') || 'trường'}: ${e.msg}`).join(', ');
     fail(msg, response.status);
   }
@@ -70,7 +71,7 @@ async function infer(connection, body, signal, draft) {
   ]);
   const requestId = crypto.randomUUID();
   await backend('/requests', {method: 'POST', body: JSON.stringify({
-    request_id: requestId, connection_id: connection.id, message: body.message, snapshot: page.snapshot, history, shop_context: shopContext,
+    request_id: requestId, connection_id: connection.id, message: body.message, language: body.language, display_text: body.display_text, snapshot: page.snapshot, history, shop_context: shopContext,
     mode: draft ? 'listing' : 'chat', draft: draft ? Object.fromEntries(['name', 'description', 'price_vnd', 'stock'].map(key => [key, draft[key]])) : {},
     images: draft?.preview_urls || [],
   })}, signal);
@@ -376,7 +377,7 @@ export async function handleApi(path, method, raw, signal) {
 
     const response = chatData(connection, conversation, finalAnswer, {provider: result.provider, model: result.model,
       ...(next ? {product_draft: next, intent: 'create_product', tool: next.status === 'ready' ? 'prepare_product_publish' : 'update_product_draft'} : {})});
-    await saveTurn(connection.id, conversation, body.message, response);
+    await saveTurn(connection.id, conversation, body.display_text || body.message, response);
     if (body.request_id) await mutate(current => { if (current.id === connection.id) {
       current.results[body.request_id] = {data: compact(response), hash};
       const ids = Object.keys(current.results); for (const id of ids.slice(0, Math.max(0, ids.length - 80))) delete current.results[id];

@@ -29,6 +29,9 @@ SUMMARY_PHRASES = (
 
 EXPLICIT_SKU_RE = re.compile(r"\bsku\s*[:#-]?\s*([a-z0-9][a-z0-9._-]{1,99})\b", re.IGNORECASE)
 SHORT_SKU_RE = re.compile(r"\b([a-z]{1,12}[-_]?\d{2,})\b", re.IGNORECASE)
+# Unaccented typing turns "SKU nào" into "sku nao"; these words are never codes.
+_NOT_SKU = frozenset(('nao', 'nay', 'do', 'trong', 'theo', 'cho', 'hay', 'hot', 'cua', 'la', 'khong', 'con', 'dang',
+                      'sap', 'het', 'gan', 'ban', 'gi', 'co', 'va', 'voi', 'nhe', 'thi', 'kia', 'moi', 'can', 'tot', 'kho'))
 LONG_NUMERIC_SKU_RE = re.compile(r"\b(\d{8,30})\b")
 
 
@@ -79,7 +82,7 @@ def parse_fallback(message: str, *, today: date) -> ParsedCommand:
         return ParsedCommand(
             intent="change_price",
             sku=sku,
-            new_price_vnd=extract_price(text, sku=sku),
+            new_price_vnd=new_price(text, sku=sku),
         )
 
     if any(phrase in text for phrase in ("nên làm gì", "nen lam gi", "tư vấn", "tu van", "viết mô tả", "viet mo ta", "viết bài", "lên kế hoạch", "lập kế hoạch", "lap ke hoach", "kế hoạch hành động", "lên plan", "len plan", "lập plan", "lap plan", "tiktok", "tik tok", "quay video", "lam video", "làm video", "kịch bản", "kich ban", "cải thiện", "ưu tiên", "uu tien", "phân tích", "phan tich", "bán chạy", "ban chay", "xếp hạng sản phẩm", "xep hang san pham")):
@@ -115,10 +118,34 @@ def parse_fallback(message: str, *, today: date) -> ParsedCommand:
 
 def extract_sku(text: str) -> str | None:
     for pattern in (EXPLICIT_SKU_RE, SHORT_SKU_RE, LONG_NUMERIC_SKU_RE):
-        match = pattern.search(text)
-        if match:
-            return match.group(1).upper()
+        for match in pattern.finditer(text):
+            if match.group(1).lower() not in _NOT_SKU:
+                return match.group(1).upper()
     return None
+
+
+def price_change(text: str, *, sku: str | None) -> tuple[int | None, int | None]:
+    """(new price, difference). "tăng thêm 20k" moves the price; it never sets it to 20k."""
+    if sku:
+        text = re.sub(re.escape(sku), ' ', text, flags=re.IGNORECASE)
+    mentions = [item for item in money_mentions(text) if affirmed_quote(item.text, text)]
+    explicit = [item for item in mentions if item.explicit] or mentions
+    if len(explicit) == 1:
+        before = ' '.join(plain(text[:explicit[0].start]).split())
+        step = re.search(r'\b(them|cong|bot|tru|di)(?: (?:khoang|tam))?$', before)
+        verb = re.search(r'\b(tang|giam|ha|nang)\b', before)
+        lowers = verb and verb[1] in ('giam', 'ha')
+        if step and (step[1] != 'di' or lowers):
+            if explicit[0].value is None:
+                return None, None
+            return None, -explicit[0].value if step[1] in ('bot', 'tru', 'di') or lowers else explicit[0].value
+        if verb and not re.search(r'(?:\b(?:thanh|xuong|len|con|la|toi|den|ve|muc)|[:=])$', before):
+            return None, None  # "giảm giá SKU A 20k" reads both ways, so the seller is asked.
+    return extract_price(text, sku=None), None
+
+
+def new_price(text: str, *, sku: str | None) -> int | None:
+    return price_change(text, sku=sku)[0]
 
 
 def extract_price(text: str, *, sku: str | None) -> int | None:

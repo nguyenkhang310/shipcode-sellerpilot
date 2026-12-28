@@ -2,30 +2,13 @@ import { memo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import type { ReportChart as Chart, ReportUnit } from '../../api/types';
+import { axisFont, axisGutter } from '../../components/ui/axis';
+import { type I18n, useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
-import type { LiveLanguage } from './live/locale';
-import { reportText } from './reportLocale';
+import { reportLabel, reportText, reportValue } from './reportLocale';
 
-export function reportValue(value: number | null, unit: ReportUnit, language?: LiveLanguage): string {
-  if (value === null || !Number.isFinite(value)) return '—';
-  const formatted = value.toLocaleString(language === 'en' ? 'en-GB' : 'vi-VN', {
-    maximumFractionDigits: unit === 'percent' ? 1 : 0,
-  });
-  return formatted + (unit === 'vnd' ? '\u202F₫' : unit === 'percent' ? '%' : '');
-}
-
-export function reportLabel(label: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(label)) return label;
-  const date = label.slice(8, 10) + '/' + label.slice(5, 7);
-  return label.includes('T') ? label.slice(11, 16) + ' · ' + date : date;
-}
-
-function axisValue(value: number, unit: ReportUnit, language?: LiveLanguage) {
-  const scale = value >= 1e9 ? 1e9 : value >= 1e6 ? 1e6 : value >= 1e3 ? 1e3 : 1;
-  const suffix = scale === 1e9 ? language === 'en' ? 'B' : ' tỷ'
-    : scale === 1e6 ? language === 'en' ? 'M' : ' tr' : scale === 1e3 ? 'k' : '';
-  return (value / scale).toLocaleString(language === 'en' ? 'en-GB' : 'vi-VN', { maximumFractionDigits: 1 })
-    + suffix + (unit === 'percent' ? '%' : '');
+function axisValue(value: number, unit: ReportUnit, i18n: I18n) {
+  return unit === 'percent' ? i18n.decimal(value) + '%' : i18n.shortMoney(value);
 }
 
 function tickStep(peak: number, unit: ReportUnit) {
@@ -35,11 +18,11 @@ function tickStep(peak: number, unit: ReportUnit) {
   return unit === 'percent' ? nice : Math.max(1, Math.ceil(nice));
 }
 
-type ChartProps = { chart: Chart; language?: LiveLanguage; onInteract?: () => void };
-const axisFont = Platform.select({ ios: 'Helvetica Neue', android: 'sans-serif', default: 'system-ui, sans-serif' });
+type ChartProps = { chart: Chart; onInteract?: () => void };
 
-function Trend({ chart, language, onInteract }: ChartProps) {
+function Trend({ chart, onInteract }: ChartProps) {
   const { IOS, BRAND } = useTheme();
+  const i18n = useI18n();
   const plot = useRef<ViewInstance>(null);
   const [width, setWidth] = useState(0);
   const [selection, setSelection] = useState<string | null>(null);
@@ -53,8 +36,8 @@ function Trend({ chart, language, onInteract }: ChartProps) {
   const peak = Math.max(...points.map(p => p.value));
   const step = tickStep(peak, chart.unit);
   const ticks = step ? [0, step, step * 2] : [0];
-  const labels = ticks.map(value => axisValue(value, chart.unit, language));
-  const axisLeft = Math.max(24, Math.max(...labels.map(label => label.length)) * 6.3 + 12);
+  const labels = ticks.map(value => axisValue(value, chart.unit, i18n));
+  const axisLeft = axisGutter(labels) + 3;
   const axisRight = Math.max(axisLeft + 1, width - 12);
   const top = 10, baseline = 107, height = 133;
   const x = (index: number) => points.length === 1 ? (axisLeft + axisRight) / 2
@@ -76,21 +59,21 @@ function Trend({ chart, language, onInteract }: ChartProps) {
     const rect = (plot.current as unknown as HTMLElement | null)?.getBoundingClientRect();
     return rect && Number.isFinite(clientX) ? clientX - rect.left : null;
   };
-  const title = reportText(chart.title, language);
-  const format = (value: number) => reportValue(value, chart.unit, language);
+  const title = reportText(chart.title, i18n);
+  const format = (value: number) => reportValue(value, chart.unit, i18n);
   return <View style={{ gap: 5 }}>
     <View style={s.lineReadout} testID="chat-report-point">
-      <Text style={[s.caption, { color: IOS.secondary }]}>{reportLabel(cursor.label)}</Text>
+      <Text style={[s.caption, { color: IOS.secondary }]}>{reportLabel(cursor.label, i18n)}</Text>
       <Text style={[s.value, { color: IOS.label }]}>{format(cursor.value)}</Text>
     </View>
     <Pressable ref={plot} testID="chat-report-trend" style={{ height }} onLayout={event => {
       setWidth(Math.floor(event.nativeEvent.layout.width));
     }} accessibilityRole="adjustable" accessibilityLabel={title}
       aria-valuemin={1} aria-valuemax={points.length} aria-valuenow={pickedIndex + 1}
-      aria-valuetext={reportLabel(picked.label) + ', ' + format(picked.value)}
+      aria-valuetext={reportLabel(picked.label, i18n) + ', ' + format(picked.value)}
       accessibilityActions={[
-        { name: 'increment', label: language === 'en' ? 'Next point' : 'Mốc tiếp theo' },
-        { name: 'decrement', label: language === 'en' ? 'Previous point' : 'Mốc trước' },
+        { name: 'increment', label: i18n.t('Mốc tiếp theo') },
+        { name: 'decrement', label: i18n.t('Mốc trước') },
       ]}
       onAccessibilityAction={event => select(pickedIndex + (event.nativeEvent.actionName === 'increment' ? 1 : -1))}
       onPress={event => {
@@ -116,7 +99,7 @@ function Trend({ chart, language, onInteract }: ChartProps) {
         select(next);
       } : undefined}>
       {width > 0 ? <View pointerEvents="none">
-        <Svg width={width} height={height} aria-hidden focusable={false}>
+        <Svg width={width} height={height} aria-hidden>
           {ticks.map((value, i) => <Line key={value} x1={axisLeft} x2={axisRight} y1={y(value)} y2={y(value)}
             stroke={i === 0 ? IOS.secondary : IOS.separator} strokeOpacity={i === 0 ? 0.52 : 1} />)}
           {ticks.map((value, i) => <SvgText key={value} x={axisLeft - 8} y={y(value) + 4} fontSize={11} fontFamily={axisFont}
@@ -128,7 +111,7 @@ function Trend({ chart, language, onInteract }: ChartProps) {
           <Circle cx={x(cursorIndex)} cy={y(cursor.value)} r={4.5} fill={BRAND.orangeInk} stroke={IOS.card} strokeWidth={1.75} />
           {marks.map(i => <SvgText key={i} x={x(i)} y={127} fontSize={11} fontFamily={axisFont} fill={IOS.secondary}
             textAnchor={points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'}>
-            {reportLabel(points[i]!.label).split(' · ')[0]}
+            {reportLabel(points[i]!.label, i18n).split(' · ')[0]}
           </SvgText>)}
         </Svg>
       </View> : null}
@@ -136,24 +119,25 @@ function Trend({ chart, language, onInteract }: ChartProps) {
   </View>;
 }
 
-function Bars({ chart, language, onInteract }: ChartProps) {
+function Bars({ chart, onInteract }: ChartProps) {
   const { IOS, BRAND } = useTheme();
+  const i18n = useI18n();
   const { fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
   const { points, unit } = chart;
   const max = Math.max(...points.map(point => point.value));
-  const valueWidth = Math.max(24, reportValue(max, unit, language).length * 8 * fontScale);
+  const valueWidth = Math.max(24, reportValue(max, unit, i18n).length * 8 * fontScale);
   const visible = expanded ? points : points.slice(0, 6);
   return <View>
     {visible.map((point, index) => {
-      const label = reportText(point.label, language);
-      const value = reportValue(point.value, unit, language);
+      const label = reportText(point.label, i18n);
+      const value = reportValue(point.value, unit, i18n);
       return <View key={index} accessible accessibilityLabel={label + ', ' + value} style={[s.barRow,
         { borderColor: IOS.separator, borderBottomWidth: index < visible.length - 1 ? StyleSheet.hairlineWidth : 0 }]}>
         <Text style={[s.caption, { flex: 1.4, minWidth: 0, color: IOS.label }]}>{label}</Text>
         <View style={{ flex: 1, height: 6 }}>
           {point.value > 0 ? <View style={{ height: 6, minWidth: 1, width: `${point.value / max * 100}%`,
-            borderRadius: 2, backgroundColor: BRAND.orange }} /> : null}
+            borderRadius: 3, backgroundColor: BRAND.orange }} /> : null}
         </View>
         <Text style={[s.value, { width: valueWidth, maxWidth: '45%', color: IOS.label }]}>{value}</Text>
       </View>;
@@ -161,8 +145,7 @@ function Bars({ chart, language, onInteract }: ChartProps) {
     {points.length > 6 ? <Pressable accessibilityRole="button" aria-expanded={expanded}
       onPress={() => { onInteract?.(); setExpanded(value => !value); }} style={s.toggle}>
       <Text style={[s.caption, { color: BRAND.orangeInk, fontWeight: '600' }]}>
-        {language === 'en' ? expanded ? 'Show fewer' : `Show all ${points.length} items`
-          : expanded ? 'Thu gọn' : `Xem đủ ${points.length} mục`}
+        {expanded ? i18n.t('Thu gọn') : i18n.t('Xem đủ {count} mục', { count: points.length })}
       </Text>
     </Pressable> : null}
   </View>;
@@ -170,14 +153,15 @@ function Bars({ chart, language, onInteract }: ChartProps) {
 
 export const ReportChart = memo(function ReportChart(props: ChartProps) {
   const { IOS } = useTheme();
-  const { chart, language } = props;
+  const i18n = useI18n();
+  const { chart } = props;
   return <View testID="chat-report-chart" style={{ gap: 11 }}>
     <View style={s.barLabel}>
-      <Text style={[s.caption, { flex: 1, color: IOS.label, fontWeight: '600' }]}>{reportText(chart.title, language)}</Text>
+      <Text style={[s.caption, { flex: 1, color: IOS.label, fontWeight: '600' }]}>{reportText(chart.title, i18n)}</Text>
       {chart.unit === 'vnd' ? <Text style={[s.caption, { color: IOS.secondary }]}>VND</Text> : null}
     </View>
     {!chart.points.length ? <Text style={[s.caption, { color: IOS.secondary }]}>
-      {language === 'en' ? 'No data available for this period.' : 'Chưa có dữ liệu cho kỳ này.'}
+      {i18n.t('Chưa có dữ liệu cho kỳ này.')}
     </Text> : chart.kind === 'line' ? <Trend {...props} /> : <Bars {...props} />}
   </View>;
 });

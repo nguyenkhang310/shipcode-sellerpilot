@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { API_URL } from '../../../api/client';
-import { SystemIcon } from '../../../components/ui/SystemIcon';
+import { Segmented } from '../../../components/ui/Segmented';
+import { LANGUAGES } from '../../../i18n/languages';
+import { useI18n } from '../../../i18n/LanguageProvider';
 import { useTheme } from '../../../theme/ThemeProvider';
 import { useAuth } from '../../auth/AuthProvider';
-import { DEFAULT_LIVE_PREFERENCES, parseLivePreferences, type LivePreferences } from './locale';
+import { parseLivePreferences, type LivePreferences } from './locale';
 
 const Preferences = createContext<null | {
   value: LivePreferences;
@@ -17,66 +19,53 @@ export const useLivePreferences = () => useContext(Preferences);
 
 export function LivePreferencesProvider({ children }: { children: ReactNode }) {
   const user = useAuth()?.user;
+  const { language } = useI18n();
   const storageKey = 'sellerpilot:live:' + API_URL + ':' + user?.shop.slug + ':' + user?.user.id;
-  const [stored, setStored] = useState<{ key: string; value: LivePreferences }>();
-  const value = stored?.key === storageKey ? stored.value : DEFAULT_LIVE_PREFERENCES;
+  const [stored, setStored] = useState<{ key: string; raw: string | null }>();
   const ready = stored?.key === storageKey;
-  const current = useRef(value);
+  const raw = ready ? stored.raw : null;
+  const latest = useRef(raw);
+  latest.current = raw;
   const writes = useRef(Promise.resolve());
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(storageKey).catch(() => null).then(raw => {
-      if (!active) return;
-      const preferences = parseLivePreferences(raw);
-      current.current = preferences;
-      setStored({ key: storageKey, value: preferences });
+    void AsyncStorage.getItem(storageKey).catch(() => null).then(saved => {
+      if (active) setStored({ key: storageKey, raw: saved });
     });
     return () => { active = false; };
   }, [storageKey]);
 
   const context = useMemo(() => ({
-    value, ready,
+    value: parseLivePreferences(raw, language), ready,
     update(change: Partial<LivePreferences>) {
       if (!ready) return;
-      const next = { ...current.current, ...change };
-      current.current = next;
-      setStored({ key: storageKey, value: next });
-      writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, JSON.stringify(next))).catch(() => {});
+      const next = latest.current = JSON.stringify({ ...parseLivePreferences(latest.current, language), ...change, app: language });
+      setStored({ key: storageKey, raw: next });
+      writes.current = writes.current.then(() => AsyncStorage.setItem(storageKey, next)).catch(() => {});
     },
-  }), [ready, storageKey, value]);
+  }), [ready, storageKey, raw, language]);
   return <Preferences.Provider value={context}>{children}</Preferences.Provider>;
 }
 
 export function LiveVoiceSettings() {
   const preferences = useLivePreferences();
-  const { ui, IOS, BRAND } = useTheme();
+  const { ui } = useTheme();
+  const { t } = useI18n();
   if (!preferences) return null;
   const { value, update, ready } = preferences;
-
-  function choices<Key extends keyof LivePreferences>(field: Key, title: string,
-    options: ReadonlyArray<readonly [LivePreferences[Key], string]>) {
-    return <View style={{ gap: 7 }}>
-      <Text style={ui.caption}>{title}</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel={title} style={{ flexDirection: 'row', gap: 7 }}>
-        {options.map(([option, label]) => <Pressable key={option} disabled={!ready} accessibilityRole="radio"
-          accessibilityLabel={label} aria-checked={value[field] === option}
-          accessibilityState={{ checked: value[field] === option, disabled: !ready }}
-          onPress={() => update({ [field]: option })}
-          style={({pressed}) => ({ flex: 1, minWidth: 0, minHeight: 44, padding: 8, justifyContent: 'center',
-            alignItems: 'center', borderRadius: 11, backgroundColor: value[field] === option ? BRAND.orangeSoft : IOS.fill,
-            opacity: pressed || !ready ? .6 : 1 })}>
-          <Text style={[ui.caption, { color: value[field] === option ? BRAND.orangeInk : IOS.label,
-            fontWeight: value[field] === option ? '700' : '500', textAlign: 'center' }]}>{label}</Text>
-        </Pressable>)}
-      </View>
-    </View>;
-  }
-  return <View style={ui.listCard} testID="live-voice-settings">
-    <View style={ui.row}><SystemIcon name="mic-outline" size={21} color={BRAND.navy} />
-      <Text accessibilityRole="header" style={ui.listTitle}>Giọng trợ lý</Text>
+  return <View style={[ui.card, { gap: 14 }]} testID="live-voice-settings">
+    <Text accessibilityRole="header" style={ui.listTitle}>{t('Trợ lý Live')}</Text>
+    <View style={{ gap: 7 }}>
+      <Text style={ui.fieldLabel}>{t('Ngôn ngữ trò chuyện')}</Text>
+      <Segmented label={t('Ngôn ngữ trò chuyện')} value={value.language} disabled={!ready}
+        options={LANGUAGES.map(item => [item.code, item.label] as const)} onChange={language => update({ language })} />
+      <Text style={ui.caption}>{t('Live hiểu cả ba ngôn ngữ và trả lời theo câu bạn vừa nói. Lựa chọn này dùng khi bắt đầu.')}</Text>
     </View>
-    {choices('language', 'Ngôn ngữ trò chuyện Live', [['vi', 'Tiếng Việt'], ['en', 'English']])}
-    {choices('voice', value.language === 'vi' ? 'Giọng tiếng Việt' : 'Giọng tiếng Anh', [['male', 'Nam'], ['female', 'Nữ']])}
+    <View style={{ gap: 7 }}>
+      <Text style={ui.fieldLabel}>{t('Giọng nói')}</Text>
+      <Segmented label={t('Giọng nói')} value={value.voice} disabled={!ready}
+        options={[['female', t('Nữ')], ['male', t('Nam')]]} onChange={voice => update({ voice })} />
+    </View>
   </View>;
 }

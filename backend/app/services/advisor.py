@@ -304,23 +304,23 @@ def pricing_reply(pricing, *, selling_profit_first=False):
     if pricing['status'] in {'missing_cost', 'infeasible'}:
         return pricing['question']
     fmt = lambda value: f"{value:,}".replace(',', '.') + 'đ'
+    percent = lambda value: f'{value:g}'.replace('.', ',') + '%'
     if selling_profit_first and (selling := pricing.get('at_selling_price')):
-        margin = f"{selling['margin_percent']:g}".replace('.', ',')
         answer = (f"Bán **{fmt(selling['price_vnd'])}**, bạn lời ước tính "
-                  f"**{fmt(selling['profit_per_unit_vnd'])}/sản phẩm**, biên lời **{margin}%**.")
+                  f"**{fmt(selling['profit_per_unit_vnd'])}/sản phẩm**, biên lời **{percent(selling['margin_percent'])}**.")
         if missing := pricing['unaccounted_costs']:
             answer += ' Mức này chưa tính ' + ', '.join(missing) + '.'
         return answer
     answer = f"Với các chi phí bạn đã cho, mức hòa vốn ước tính là **{fmt(pricing['break_even_price_vnd'])}/sản phẩm**."
     if pricing.get('at_selling_price'):
         item = pricing['at_selling_price']
-        answer += f"\n\nBán {fmt(item['price_vnd'])}: lời ước tính **{fmt(item['profit_per_unit_vnd'])}**, biên lời **{item['margin_percent']}%**."
+        answer += f"\n\nBán {fmt(item['price_vnd'])}: lời ước tính **{fmt(item['profit_per_unit_vnd'])}**, biên lời **{percent(item['margin_percent'])}**."
     if pricing.get('target_price'):
         item = pricing['target_price']
         answer += f"\n\nĐể đạt mục tiêu đã nêu, bạn có thể cân nhắc **{fmt(item['price_vnd'])}**, lời ước tính {fmt(item['profit_per_unit_vnd'])}/sản phẩm."
     if pricing.get('after_discount'):
         item = pricing['after_discount']
-        answer += f"\n\nGiảm {item['discount_percent']}% còn **{fmt(item['price_vnd'])}**: lời ước tính **{fmt(item['profit_per_unit_vnd'])}**/sản phẩm."
+        answer += f"\n\nGiảm {percent(item['discount_percent'])} còn **{fmt(item['price_vnd'])}**: lời ước tính **{fmt(item['profit_per_unit_vnd'])}**/sản phẩm."
     if pricing['unaccounted_costs']:
         answer += '\n\nChưa tính phần bạn chưa cung cấp: ' + ', '.join(pricing['unaccounted_costs']) + '.'
     if pricing.get('question'):

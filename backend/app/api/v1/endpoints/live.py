@@ -17,9 +17,9 @@ from starlette.concurrency import run_in_threadpool
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
+from app.ai.chinese import HAN, asks_to_remove_product
 from app.ai.key_pool import GeminiKeyPool, gemini_credentials, rejected_gemini_key, retry_delay
 from app.ai.listing_text import _wants_ai_description, labelled_copy, listing_copy_choice
-from app.ai.money import plain
 from app.core.config import LOCAL_WEB_ORIGIN
 from app.integrations.ute_mall import ShopDatabaseError, ShopItemNotFoundError
 from app.services.auth import verify_seller
@@ -30,8 +30,8 @@ from app.services.conversations import has_product_reference
 from app.services.live_actions import LiveActions
 from app.services.live_history import LiveHistory
 from app.services.live_language import (
-    GEMINI_VOICES, LIVE_GREETINGS, LivePreferences, copy_choice, incomplete_shop_phrase, listing_opening,
-    repeat_question, spoken_listing_name, transcription_config, unclear_vietnamese,
+    GEMINI_VOICES, LIVE_GREETINGS, VOICE_CODES, LivePreferences, copy_choice, incomplete_shop_phrase, listing_opening,
+    primary_first, reads_archive_phrase, repeat_question, say, spoken_listing_name, transcription_config, unclear_vietnamese,
 )
 from app.services.live_shop import inspect_shop, is_sales_question, strategy_summary
 from app.services.product_archive_chat import is_product_archive_request
@@ -50,24 +50,47 @@ MAX_SESSIONS = 3
 LIVE_CONNECT_BUDGET = 18
 LIVE_BILLING_COOLDOWN = 900
 MAX_TOOLS_PER_TURN = 10
+LIVE_REPLY_IDLE_SECONDS = 16
+LOCALISED_VOICE_MODELS = {'gemini-3.8-live'}
+MAX_DEFERRED_AUDIO = 120 * 24_000 * 2 * 4 // 3
 INSTRUCTION = '''Bạn là SellerPilot, trợ lý vận hành làm việc cùng chủ shop.
 
-Nói chuyện như một người cùng làm việc với họ. Theo mạch câu chuyện, hiểu người bán đang nói về việc gì và trả lời điều họ đang cần. Chuyện đơn giản thì đáp gọn, việc có nhiều lựa chọn thì giải thích vừa đủ để họ quyết định. Nếu gặp đoạn không nghe rõ hoặc thiếu thông tin cần thiết, hỏi lại đúng chỗ đó.
+Nói chuyện như một người cùng làm việc với họ. Theo mạch câu chuyện, hiểu người bán đang nói về việc gì và trả lời điều họ đang cần. Các câu như «còn hôm qua», «món đó» hay «cụ thể hơn» nối với kỳ, mặt hàng hoặc kế hoạch vừa bàn. Nhắc lại ngắn gọn đối tượng khi cần. Chuyện đơn giản thì đáp ngay, việc có nhiều lựa chọn thì nêu đề xuất trước rồi giải thích. Dùng các yêu cầu và điều kiện đã được người bán nêu trong cuộc trò chuyện, không hỏi lại điều đã biết. Khi họ sửa ý, ưu tiên lời sửa mới nhất. Nếu thực sự thiếu thông tin, hỏi đúng một câu về chỗ đó.
 
-Khi người bán hỏi về shop, dùng inspect_shop để lấy số liệu, tồn kho, thông tin sản phẩm hoặc đơn hàng. Giữ đúng món hàng, mã, số tiền và khoảng thời gian họ nhắc tới. Nếu còn thiếu dữ liệu, nói rõ phần nào chưa biết. Với lời khuyên, nêu việc nên ưu tiên và lý do. Nếu có báo cáo hoặc kế hoạch chi tiết trong chat, nói kết quả chính để họ có thể nghe rồi hỏi tiếp.
+Mặc định trả lời trong hai đến bốn câu ngắn, nói kết luận trước rồi đến lý do hoặc bước tiếp theo. Không mở đầu bằng câu đệm như «để mình xem», không đọc lại cả câu hỏi. Chỉ mở rộng khi người bán muốn nghe sâu hơn.
+
+Trò chuyện, giải thích, kể ví dụ hoặc đóng vai để diễn tập bán hàng khi người bán cần. Tự trả lời khi đã đủ thông tin. Với số liệu giả định và ví dụ, nói rõ đó là minh họa.
+
+Khi người bán hỏi về shop, dùng inspect_shop để lấy số liệu, tồn kho, thông tin sản phẩm hoặc đơn hàng. Giữ đúng món hàng, mã, số tiền và khoảng thời gian họ nhắc tới. Nếu còn thiếu dữ liệu, nói rõ phần nào chưa biết. Với lời khuyên, nêu việc nên ưu tiên và lý do. Nếu đã có báo cáo hoặc kế hoạch chi tiết trong chat, nêu kết quả và bước đầu tiên trong vài câu hoàn chỉnh. Khi họ muốn nghe chi tiết, nói hết từng ý đã bắt đầu.
 
 Khi người bán muốn làm một việc, giúp họ đi tiếp từ chỗ đang dở. Dùng prepare_listing cho thông tin đăng hàng, prepare_order cho thay đổi đơn, và prepare_chat_request khi cần soạn nội dung, lên kế hoạch, tính giá, sửa hoặc xóa sản phẩm. Giữ lời người bán khi họ đọc tiêu đề hoặc mô tả nguyên văn. Nếu cần ảnh, chỉ họ dùng nút Thêm ảnh trong Live.
 
 Khi có bản xem trước, nói rõ việc sắp làm và đọc cụm xác nhận từ kết quả công cụ. Chờ người bán xác nhận ở lượt sau rồi mới gọi confirm_action. Báo kết quả theo trạng thái công cụ trả về.'''
 
 SESSION_LANGUAGE = {
-    'vi': ('Nói tiếng Việt đời thường, xưng mình và gọi người bán là bạn. '
-           'Hiểu cách người bán nói giá theo vùng miền và đọc số tiền bằng đồng.'),
-    'en': ('Speak naturally in English throughout the call. '
+    'vi': ('Nói tiếng Việt tự nhiên, xưng tôi và gọi người bán là bạn. '
+           'Giữ giọng điềm đạm, rõ ràng và chuyên nghiệp, với nhịp trò chuyện vừa phải. Nối từ thành cụm tự nhiên, nghỉ ngắn giữa các ý và đọc trọn âm cuối. '
+           'Gặp sự cố, nói ngay bước xử lý bằng giọng bình tĩnh. '
+           'Khi đọc số tiền hoặc thao tác cần duyệt, nhấn chỗ quan trọng và chậm nhẹ. '
+           'Tránh nói lắp, lặp lời chào, hô khẩu hiệu hoặc đọc dấu câu, định dạng và mã kỹ thuật. '
+           'Hiểu cách nói giá theo vùng miền, đọc VND là đồng và ngày tháng theo cách nói tiếng Việt.'),
+    'en': ('Speak natural English in a composed, professional tone. Keep a steady pace and pause briefly between ideas. '
            'The photo button is called Add photos. Use “confirm publish”, “confirm product update”, '
            '“confirm order update”, “confirm draft cancellation”, “confirm product removal” and “confirm memory reset”. '
-           'Write shop tool requests in Vietnamese for matching, keeping names, amounts, dates and codes as spoken.'),
+           'Read VND amounts as Vietnamese dong.'),
+    'zh': ('说自然、口语化的普通话，语气沉稳专业，节奏适中。称呼对方为“你”。'
+           '添加照片的按钮叫“添加照片”。确认用语是“确认发布”“确认更新商品”“确认更新订单”“确认取消草稿”“确认删除商品”“确认清除记忆”。'
+           '金额单位是越南盾，“十五万”就是 150000 盾，“一百二十万”就是 1200000 盾。'),
 }
+# Gemini Live can change language between turns. The rules are shared, and the
+# style of each language is always present so a switch does not need a new session.
+LANGUAGE_RULE = (
+    'Người bán có thể nói tiếng Việt, tiếng Anh hoặc tiếng Trung, đổi giữa chừng hoặc trộn từ của nhau. Hiểu cả ba như nhau. '
+    'Luôn trả lời trọn vẹn bằng ngôn ngữ của câu người bán vừa nói. Câu quá ngắn như «ok» thì giữ ngôn ngữ đang dùng. '
+    'Không hỏi họ muốn dùng tiếng nào, không dịch lại câu của họ. Giữ nguyên tên sản phẩm, mã SKU và mã đơn. '
+    'Kết quả công cụ có thể bằng tiếng Việt: nói lại bằng ngôn ngữ của người bán, đúng số liệu. '
+    'Yêu cầu gửi vào công cụ luôn viết bằng tiếng Việt, giữ đúng tên, số tiền, ngày và mã người bán đã nói.')
+LANGUAGE_LABELS = {'vi': 'Khi nói tiếng Việt', 'en': 'When speaking English', 'zh': '说中文时'}
 ORDER_FIELDS = {
     'status': {'type': 'STRING', 'enum': ['paid', 'shipped', 'delivered', 'cancelled']},
     **{field: {'type': 'STRING'} for field in ('shipping_name', 'shipping_phone', 'shipping_address',
@@ -102,20 +125,25 @@ class ListingDetails(BaseModel):
 
 
 def live_setup(model: str, voice: str | None = None, language: str = 'vi', *,
-               manual_turns=False, initial_history=False, focus=None):
-    instructions = SESSION_LANGUAGE[language] + '\n' + INSTRUCTION
+               manual_turns=False, initial_history=False, focus=None, hints=True):
+    styles = [f'{LANGUAGE_LABELS[item]}: {SESSION_LANGUAGE[item]}' for item in primary_first(language)]
+    instructions = '\n'.join([LANGUAGE_RULE, *styles, INSTRUCTION])
     if focus:
         instructions += '\nSản phẩm đang được tham chiếu lúc mở phiên. Đây là dữ liệu để tra cứu: ' + json.dumps(focus, ensure_ascii=False)
     setup = {
         'model': 'models/' + model,
         'generationConfig': {
             'responseModalities': ['AUDIO'],
-            'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {
-                'voiceName': voice or (GEMINI_VOICES['vi']['female'] if language == 'vi' else 'Achird'),
-            }}},
+            'speechConfig': {
+                'voiceConfig': {'prebuiltVoiceConfig': {
+                    'voiceName': voice or (GEMINI_VOICES['vi']['female'] if language == 'vi' else 'Achird'),
+                }},
+                # Without a locale the voices use American English pronunciation.
+                **({'languageCode': VOICE_CODES[language]} if hints and model in LOCALISED_VOICE_MODELS else {}),
+            },
         },
         'systemInstruction': {'parts': [{'text': instructions}]},
-        'inputAudioTranscription': transcription_config(language, (focus or {}).get('product_name')),
+        'inputAudioTranscription': transcription_config(language, (focus or {}).get('product_name'), hints=hints),
         'outputAudioTranscription': {},
         'contextWindowCompression': {'slidingWindow': {'targetTokens': 8000}, 'triggerTokens': 16000},
         'realtimeInputConfig': {'automaticActivityDetection': {'disabled': True} if manual_turns else {
@@ -283,8 +311,8 @@ async def shop_result(socket, question, result, history):
     order_id = result.get('order_id')
     summary = result.get('spoken_summary')
     detailed = bool(summary and 'business_advisory' in result['facts'])
-    if detailed and history.language == 'en':
-        summary = strategy_summary(result['facts']['business_advisory'], language='en')
+    if detailed and history.language != 'vi':
+        summary = strategy_summary(result['facts']['business_advisory'], language=history.language)
     display = {'id': str(uuid4()), 'turn_id': history.turn_id, 'language': history.language, 'question': question,
                'answer': result['answer'], 'report': result.get('report'), 'order_id': order_id}
     if summary:
@@ -318,8 +346,8 @@ async def shop_tool(socket, token, name, args, history, actions, traffic, *, sal
             result = await run_in_threadpool(read_shop, socket, token, question, question, history.conversation_id,
                                              sales_only=True, language=history.language)
             if result is None:
-                answer = ('Which period would you like me to check?' if history.language == 'en'
-                          else 'Bạn muốn mình xem chỉ số đó trong khoảng thời gian nào?')
+                answer = say(history.language, 'Bạn muốn mình xem chỉ số đó trong khoảng thời gian nào?',
+                             'Which period would you like me to check?', '你想查哪个时间段的数据？')
                 result = {'answer': answer, 'facts': {}}
             history.sales_reply = await shop_result(socket, question, result, history)
             return history.sales_reply
@@ -346,6 +374,9 @@ async def shop_tool(socket, token, name, args, history, actions, traffic, *, sal
                     return {'accepted': False, 'message': 'Chờ hệ thống đối chiếu lời nói. Chưa đọc câu trả lời.'}
                 if is_product_archive_request(history.user) or await run_in_threadpool(actions.follows_archive_request, history.user):
                     return await actions.ask_chat(history.user)
+                if history.language != 'vi' and asks_to_remove_product(history.user):
+                    # The seller asked in English or Chinese; the tool request names the product in Vietnamese.
+                    return await actions.ask_chat(review.message)
                 return {'accepted': False, 'message': 'Mình chỉ chuẩn bị xóa khi người bán yêu cầu rõ ràng.'}
             spoken_title = spoken_listing_name(history.user)
             if (direct_copy_turn(history) or history.copy_subject or history.expecting_title or listing_request(history.user)
@@ -355,7 +386,8 @@ async def shop_tool(socket, token, name, args, history, actions, traffic, *, sal
                         return reply
                 else:
                     return {'accepted': False, 'message': 'Đợi nghe hết câu rồi xác định tiêu đề.'}
-            return await actions.ask_chat(review.message)
+            spoken = history.user if history.language == 'vi' and voice_finished(traffic) else ''
+            return await actions.ask_chat(spoken or review.message)
         if name == 'prepare_order':
             order = OrderReview.model_validate(args)
             if order.changes.keys() - ORDER_FIELDS.keys():
@@ -370,6 +402,8 @@ async def shop_tool(socket, token, name, args, history, actions, traffic, *, sal
             result = await run_in_threadpool(read_shop, socket, token, question, history.user, history.conversation_id,
                                              language=history.language)
             if result is None:
+                if voice_finished(traffic) and history.user.strip() and not actions.pending:
+                    return await actions.ask_chat(history.user)
                 return {'accepted': False, 'message': 'Hãy làm rõ kỳ, sản phẩm hoặc mã đơn. Với yêu cầu khác dùng prepare_chat_request.'}
             advice = await shop_result(socket, question, result, history)
             if contextual:
@@ -433,7 +467,6 @@ async def forward_microphone(socket, upstream, traffic, actions, *, manual_turns
     async for message in socket.iter_text():
         data = read_json(message, MAX_IMAGE_BASE64 + 100)
         if data.get('type') == 'greet':
-            # Older app bundles still request their welcome over the socket.
             variant = data.get('variant')
             greetings = LIVE_GREETINGS[actions.history.language]
             if (manual_turns and not traffic.get('greeted') and not traffic.get('output_allowed')
@@ -452,8 +485,10 @@ async def forward_microphone(socket, upstream, traffic, actions, *, manual_turns
                         'video': {'mimeType': 'image/jpeg', 'data': base64.b64encode(jpeg).decode('ascii')},
                     }}))
                 traffic['output_allowed'] = True
-                await upstream.send(json.dumps({'realtimeInput': {'text':
-                    'Thông báo của ứng dụng: người bán vừa chọn ảnh. Hãy nói lại bằng giọng nói. ' + summary}}))
+                await upstream.send(json.dumps({'realtimeInput': {'text': say(actions.history.language,
+                    'Thông báo của ứng dụng: người bán vừa chọn ảnh. Hãy nói lại bằng giọng nói. ',
+                    'App notice: the seller just added photos. Tell them this in English. ',
+                    '应用通知：对方刚添加了照片。请用中文告诉对方。') + summary}}))
             except (ValidationError, ValueError, ProductDraftNotFoundError):
                 await socket.send_json({'type': 'image_rejected', 'message': 'Mình chưa mở được bản nháp chứa ảnh vừa thêm.'})
             continue
@@ -490,7 +525,10 @@ async def forward_microphone(socket, upstream, traffic, actions, *, manual_turns
             if kind == 'turn' and (not manual_turns or active_speech):
                 traffic['turn_signals'] += 1
                 traffic['input_ended_at'] = monotonic()
+                traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
             if not manual_turns or active_speech:
+                if manual_turns and kind == 'mute':
+                    traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
                 active_speech = False
                 traffic['capturing'] = False
                 traffic['awaiting_turn'] = manual_turns
@@ -543,19 +581,23 @@ async def check_transcription(socket, history, traffic):
     if fragment or history.language == 'vi' and unclear_vietnamese(history.user):
         history.unclear = True
         await socket.send_json({'type': 'interrupted'})
-        label = history.user.strip() if fragment else 'Lời nói chưa rõ'
+        label = history.user.strip() if fragment else say(history.language, 'Lời nói chưa rõ', 'Unclear speech', '没听清楚')
         await socket.send_json({'type': 'transcript', 'role': 'user', 'text': label,
                                 'snapshot': True, 'unclear': True, 'turn_id': history.turn_id})
 
 
 async def request_spoken_answer(upstream, answer, language, *, greeting=False):
     if language == 'en':
-        direction = ('Greet the seller warmly and say exactly this one line.' if greeting else
-                     'Tell the seller this result in your own conversational voice. Keep the figures and dates.')
+        direction = ('Say exactly this short greeting with a bright, upbeat conversational tone. Start promptly, keep a brisk natural pace, and avoid drawn-out syllables or long pauses.' if greeting else
+                     'Tell the seller this result in English, in your own conversational voice. Keep the figures and dates.')
         text = f'{direction} Do not use any tools or add anything. {answer}'
+    elif language == 'zh':
+        direction = ('用轻快亲切的语气原样说出这句问候，马上开口，节奏自然，不要拖长音。' if greeting else
+                     '用自然的普通话把这个结果告诉对方，金额、日期和数量保持准确。')
+        text = f'{direction}不要调用工具，也不要补充其他内容。{answer}'
     else:
-        direction = ('Đọc đúng lời chào sau bằng giọng thân thiện.' if greeting else
-                     'Nói kết quả sau như đang trò chuyện với chủ shop, giữ đúng kỳ và số liệu.')
+        direction = ('Nói đúng lời chào sau với giọng tươi, vui nhẹ như vừa bắt máy. Vào lời ngay, nhịp nhanh gọn tự nhiên, rõ dấu tiếng Việt, không kéo dài âm hoặc nghỉ lâu giữa câu. ' if greeting else
+                     'Nói liền theo cụm ý như đang trao đổi, đọc đủ lời và đúng kỳ, tiền, số lượng. ')
         text = f'{direction} Không gọi công cụ, không thêm nội dung khác. {answer}'
     await upstream.send(json.dumps({'realtimeInput': {'text': text}}, ensure_ascii=False))
 
@@ -565,7 +607,7 @@ def model_audio(content):
         audio = part.get('inlineData') or {}
         if not part.get('thought') and audio.get('mimeType', '').split(';', 1)[0] == 'audio/pcm':
             encoded = audio.get('data')
-            if isinstance(encoded, str) and len(encoded) <= 256_000:
+            if isinstance(encoded, str) and 4 < len(encoded) <= 256_000:
                 yield encoded
 
 
@@ -593,7 +635,8 @@ def can_stream_reply(history, actions, traffic):
     # the mic turn, a complete sentence can unlock audio for an ordinary reply.
     # Tool and confirmation authorization still uses voice_finished().
     speech = history.user.rstrip()
-    return (speech.endswith(('.', '?', '!', '…')) and len(speech.split()) >= 3
+    long_enough = len(HAN.findall(speech)) >= 4 or len(speech.split()) >= 3
+    return (speech.endswith(('.', '?', '!', '…', '。', '？', '！')) and long_enough
             and not (actions.pending or history.expecting_title or history.copy_subject or history.draft_copy_offer)
             and not incomplete_shop_phrase(speech)
             and not (history.language == 'vi' and unclear_vietnamese(speech)))
@@ -609,19 +652,24 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
     read_next = upstream.recv if isinstance(upstream, ClientConnection) else lambda: anext(messages)
     loop = asyncio.get_running_loop()
     complete_by = None
+    welcome_end_by = None
     listing_by = None
     sales_by = None
     generation_complete = False
+    provider_turn_complete = False
     waiting_for_tool_reply = False
     assistant_final = False
     deferred_audio = []
     deferred_size = 0
     deferred_caption = False
+    voice_retry_text = None
 
     async def send_audio(encoded):
         nonlocal first_audio_at, waiting_for_tool_reply
         waiting_for_tool_reply = False
-        if first_audio_at is None and len(encoded) > 4:
+        if traffic.get('awaiting_turn'):
+            traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
+        if first_audio_at is None:
             first_audio_at = monotonic()
             input_ended_at = traffic.pop('input_ended_at', None)
             logger.info('Live first audio: since_input_end_ms=%s tool_ms=%d',
@@ -646,20 +694,17 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
 
     while True:
         try:
-            deadline = min((value for value in (complete_by, listing_by, sales_by) if value is not None), default=None)
-            if deadline is None:
+            # The mic task can open a deadline while this task is waiting on Gemini.
+            deadline = min(value for value in (loop.time() + .35, welcome_end_by, complete_by, listing_by, sales_by)
+                           if value is not None)
+            async with asyncio.timeout_at(deadline):
                 message = await read_next()
-            else:
-                async with asyncio.timeout_at(deadline):
-                    message = await read_next()
             data = read_json(message, 1_000_000)
         except StopAsyncIteration:
             if traffic.get('manual_turns'):
                 return
             raise LiveError('Gemini đã ngắt kết nối. Bạn có thể mở phiên Live mới.') from None
         except TimeoutError:
-            if deadline is None:
-                raise
             data = {}
         check_live_provider_error(data)
         if 'goAway' in data:
@@ -674,16 +719,25 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                     await upstream.send(json.dumps({'toolResponse': {'functionResponses': replies}}))
             if content.get('interrupted') or content.get('inputTranscription'):
                 traffic['greeting'] = False
+                welcome_end_by = None
                 await socket.send_json({'type': 'interrupted'})
                 content = {key: content[key] for key in ('inputTranscription',) if key in content}
             else:
+                audio = list(model_audio(content))
                 if not traffic.get('output_allowed'):
-                    for encoded in model_audio(content):
-                        await socket.send_json({'type': 'audio', 'data': encoded})
+                    for encoded in audio:
+                        await socket.send_json({'type': 'audio', 'data': encoded, 'greeting': True})
+                now = loop.time()
                 if content.get('turnComplete') and content.get('interactionStatus') != 'IN_PROGRESS':
+                    welcome_end_by = now
+                elif content.get('generationComplete') or audio and welcome_end_by is not None:
+                    welcome_end_by = now + 1.05
+                if welcome_end_by is not None and now >= welcome_end_by:
                     traffic['greeting'] = False
+                    welcome_end_by = None
                     if not traffic.get('output_allowed'):
-                        await socket.send_json({'type': 'audio_end'})
+                        await socket.send_json({'type': 'audio_end', 'greeting': True,
+                                                'complete': bool(content.get('turnComplete'))})
                 if traffic.get('provider_draining') and not traffic.get('greeting'):
                     return
                 continue
@@ -704,6 +758,8 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             text = transcription.get('text')
             final = transcription.get('finished') is True
             if isinstance(text, str) and text or final:
+                if traffic.get('awaiting_turn'):
+                    traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
                 if role == 'user':
                     traffic['transcript_frames'] += 1
                 else:
@@ -716,7 +772,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 if role == 'user' and final:
                     traffic['speech_finished'] = True
                 if isinstance(text, str) and text:
-                    history.transcript(role, text, final)
+                    history.transcript(role, text, final, transcription.get('languageCode'))
                 if role == 'user':
                     await check_transcription(socket, history, traffic)
                     if (traffic.get('awaiting_turn') and not history.unclear and listing_waits_for_reply(history)
@@ -754,9 +810,11 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 await release_output()
             for encoded in model_audio(content):
                 if not streaming:
-                    if deferred_size + len(encoded) <= 512_000:
+                    if deferred_size + len(encoded) <= MAX_DEFERRED_AUDIO:
                         deferred_audio.append(encoded)
                         deferred_size += len(encoded)
+                        if traffic.get('awaiting_turn'):
+                            traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
                 else:
                     await send_audio(encoded)
         if content.get('generationComplete') and not content.get('interrupted') and not waiting_for_tool_reply:
@@ -784,18 +842,25 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 # Gemini can mark the tool phase complete before starting the spoken answer.
                 waiting_for_tool_reply = True
                 generation_complete = False
+                provider_turn_complete = False
+                if traffic.get('awaiting_turn'):
+                    traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
         if listing_by is not None and not listing_waits_for_reply(history):
             listing_by = None
         completed = content.get('turnComplete') and content.get('interactionStatus') != 'IN_PROGRESS'
+        provider_turn_complete = bool(completed or provider_turn_complete)
         if (traffic.get('manual_turns') and content.get('generationComplete') and generation_complete
-                and first_audio_at is not None and not hold_reply and not actions.pending):
-            # Gemini can hold turnComplete while it estimates speaker playback.
-            # The client already tracks actual playback and can queue the next turn.
+                and not (hold_reply or actions.pending) and (first_audio_at is not None or deferred_audio or history.assistant)):
+            # Keep draining packets when completion signals arrive ahead of PCM.
             completed = True
+        if assistant_final and not first_audio_at and not deferred_audio and history.assistant and complete_by is None:
+            complete_by = loop.time() + 2.2
         now = loop.time()
         if sales_by is not None and not sales_waiting(socket, history):
             sales_by = None
-        expedited = any(value is not None and now >= value for value in (sales_by, listing_by))
+        reply_due = traffic.get('reply_due') if traffic.get('awaiting_turn') else None
+        idle_reply = reply_due is not None and monotonic() >= reply_due
+        expedited = idle_reply or any(value is not None and now >= value for value in (sales_by, listing_by))
         if expedited:
             complete_by = now
         if traffic.get('manual_turns') and (completed or complete_by is not None):
@@ -805,7 +870,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
                 if waiting_for_tool_reply:
                     tail = 7.0
                 elif generation_complete:
-                    tail = .12 if assistant_final else .45
+                    tail = .9 if provider_turn_complete else 1.35
                 else:
                     tail = 1.45
                 if traffic.get('awaiting_turn') and not traffic.get('speech_finished'):
@@ -819,6 +884,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             sales_by = None
             audio_finished = generation_complete
             generation_complete = False
+            provider_turn_complete = False
             waiting_for_tool_reply = False
             assistant_final = False
             traffic['settled_input'] = True
@@ -853,8 +919,10 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             if not unclear and not history.delegated and voice_finished(traffic) and is_product_archive_request(history.user):
                 result = await shop_tool(socket, token, 'prepare_chat_request', {'message': history.user}, history, actions, traffic)
                 if result.get('accepted'):
-                    await upstream.send(json.dumps({'realtimeInput': {'text':
-                        'Đọc lại thông tin chính xác sau, rồi chờ người bán xác nhận. ' + (result.get('review') or result['answer'])}}))
+                    await upstream.send(json.dumps({'realtimeInput': {'text': say(history.language,
+                        'Đọc lại thông tin chính xác sau, rồi chờ người bán xác nhận. ',
+                        'Read back exactly the following, then wait for the seller to confirm. ',
+                        '请准确复述以下内容，然后等待对方确认。') + (result.get('review') or result['answer'])}}))
                     if traffic.get('manual_turns'):
                         waiting_for_tool_reply = True
                         complete_by = loop.time() + 5
@@ -862,19 +930,37 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             if not history.decision and actions.decision_for(history.user, finished=voice_finished(traffic)):
                 result = await actions.decide(history.user, finished=True)
                 answer = result.get('answer') or result['message']
-                await upstream.send(json.dumps({'realtimeInput': {'text':
-                    'Thông báo của ứng dụng: hãy nói lại kết quả đã kiểm chứng bằng giọng nói. ' + answer}}))
+                await upstream.send(json.dumps({'realtimeInput': {'text': say(history.language,
+                    'Thông báo của ứng dụng: hãy nói lại kết quả đã kiểm chứng bằng giọng nói. ',
+                    'App notice: tell the seller this verified result in English. ',
+                    '应用通知：请用中文说出这个已核实的结果。') + answer}}))
                 followup_audio = True
             else:
                 followup_audio = unclear
-            archive_phrase = ('confirm product removal' if history.language == 'en' else 'xac nhan xoa san pham')
+            if (traffic.get('manual_turns') and not followup_audio and not unclear and not first_audio_at
+                    and traffic.get('awaiting_turn') and traffic['audio_frames']):
+                if history.assistant.strip() and voice_retry_text is None:
+                    # A transcript can arrive without playable PCM. Speak the same answer
+                    # once, without running the business tools or creating a second turn.
+                    voice_retry_text = history.assistant.strip()
+                    history.assistant = ''
+                    await request_spoken_answer(upstream, voice_retry_text, history.language)
+                    waiting_for_tool_reply = True
+                    complete_by = loop.time() + 8
+                    traffic['reply_due'] = monotonic() + LIVE_REPLY_IDLE_SECONDS
+                    continue
+                history.assistant = voice_retry_text or history.assistant
+                await socket.send_json({'type': 'voice_unavailable', 'has_text': bool(history.assistant)})
+            elif voice_retry_text:
+                history.assistant = voice_retry_text
             if (actions.pending and not actions.pending.armed and history.assistant
-                    and (actions.pending.kind != 'archive' or archive_phrase in plain(history.assistant))):
+                    and (actions.pending.kind != 'archive' or reads_archive_phrase(history.assistant))):
                 actions.pending.armed = True
                 traffic['review_turn'] = traffic['turn_signals']
             traffic['speech_finished'] = False
             traffic['settled_input'] = False
             traffic['awaiting_turn'] = False
+            traffic.pop('reply_due', None)
             traffic['output_allowed'] = followup_audio
             traffic['input_final'].set()
             identifier = history.turn_id
@@ -886,6 +972,7 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             first_audio_at = None
             tool_count = 0
             tool_seconds = 0.0
+            voice_retry_text = None
             saved = traffic['save_task'] = asyncio.create_task(save_live_turn(socket, history, notify=True, completed=True))
             await asyncio.shield(saved)
             traffic.pop('save_task', None)
@@ -951,7 +1038,7 @@ async def open_live_transport(socket, attempt, transport, setup, history_message
         if 'setupComplete' not in ready:
             raise LiveProviderError('unavailable')
         if history_messages:
-            await upstream.send(json.dumps({'clientContent': {'turnComplete': True, 'turns': [
+            await upstream.send(json.dumps({'clientContent': {'turnComplete': False, 'turns': [
                 {'role': 'model' if row['role'] == 'assistant' else 'user',
                  'parts': [{'text': row['content']}]} for row in history_messages
             ]}}, ensure_ascii=False))
@@ -979,8 +1066,12 @@ async def connect_live(socket, keys, voice, history, *, manual_turns):
     tried = set()
     transient_failure = None
     messages, focus = await run_in_threadpool(history.initial_context)
-    setup = json.dumps(live_setup(history.model, voice, history.language, manual_turns=manual_turns,
-                                  initial_history=bool(messages), focus=focus), ensure_ascii=False)
+
+    def setup_message(hints):
+        return json.dumps(live_setup(history.model, voice, history.language, manual_turns=manual_turns,
+                                     initial_history=bool(messages), focus=focus, hints=hints), ensure_ascii=False)
+
+    language_hints = True
     while credential := keys.available(excluded=tried, reserve=True):
         remaining = LIVE_CONNECT_BUDGET - (monotonic() - started)
         if remaining <= 0:
@@ -995,7 +1086,7 @@ async def connect_live(socket, keys, voice, history, *, manual_turns):
                         GEMINI_LIVE_URL, additional_headers={'x-goog-api-key': credential.secret},
                         open_timeout=min(remaining, 7), close_timeout=2, max_size=1_000_000, max_queue=8,
                     )
-                    upstream = await open_live_transport(socket, attempt, transport, setup, messages)
+                    upstream = await open_live_transport(socket, attempt, transport, setup_message(language_hints), messages)
                 connected = True
                 logger.info('Live upstream ready: slot=%d model=%s elapsed_ms=%d',
                             credential.slot, history.model, round((monotonic() - started) * 1000))
@@ -1016,7 +1107,13 @@ async def connect_live(socket, keys, voice, history, *, manual_turns):
                            credential.slot, history.model, 'session' if connected else 'setup', problem.reason,
                            type(error).__name__, round((monotonic() - attempt_started) * 1000))
             if problem.reason == 'configuration':
-                raise problem from None
+                if connected or not language_hints:
+                    raise problem from None
+                # The language hints only improve accuracy. Without them the
+                # service detects the language, so try the same key once more.
+                language_hints = False
+                tried.discard(credential.slot)
+                continue
             # A live turn may already have changed shop data. Preserve its history
             # and let the client open a fresh connection without replaying audio.
             if connected:

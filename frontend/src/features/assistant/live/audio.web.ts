@@ -1,7 +1,11 @@
-import { MAX_PLAYBACK_SECONDS, REPLY_SAMPLE_RATE, WEB_REPLY_RATE, ReplyVolume, type AudioCallbacks, type LiveAudio } from './audioTypes';
+import {
+  MAX_PLAYBACK_SECONDS, REPLY_SAMPLE_RATE, WEB_REPLY_RATE, WEB_VI_REPLY_RATE, ReplyVolume, envelopeAt, voiceEnvelope,
+  type AudioCallbacks, type LiveAudio,
+} from './audioTypes';
 
-const FIRST_PLAY_BUFFER = .065;
-const RECOVERY_BUFFER = .15;
+const MIC_CONSTRAINTS = {
+  channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, latency: .02,
+};
 
 // Integrate neighbouring input samples and emit 40 ms of mono PCM at 16 kHz.
 const processorSource = `
@@ -46,39 +50,84 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
     throw new Error('Để dùng micro trên web, mở SellerPilot bằng localhost hoặc HTTPS.');
   }
   const context = new AudioContext();
-  const playbackRate = callbacks.vietnamese ? 1.01 : WEB_REPLY_RATE;
+  const playbackRate = callbacks.vietnamese ? WEB_VI_REPLY_RATE : WEB_REPLY_RATE;
   let stream: MediaStream | undefined;
   let input: MediaStreamAudioSourceNode | undefined;
   let worklet: AudioWorkletNode | undefined;
   let closed = false, muted = false, playAt = 0;
-  let replyFinished = false;
-  let volume = new ReplyVolume();
-  const sources = new Set<AudioBufferSourceNode>();
+  let bufferedBytes = 0, replyOverflow = false;
+  const packets: Uint8Array[] = [];
+  const sources = new Map<AudioBufferSourceNode, { envelope: Float32Array; start: number }>();
+  function resetBuffer() {
+    packets.length = bufferedBytes = 0;
+    replyOverflow = false;
+  }
   function interrupt() {
-    for (const node of sources) { node.onended = null; node.stop(); node.disconnect(); }
+    for (const node of sources.keys()) { node.onended = null; node.stop(); node.disconnect(); }
     sources.clear(); playAt = 0;
-    replyFinished = false;
-    volume = new ReplyVolume();
+    resetBuffer();
     callbacks.speaking(false);
   }
+  function scheduleBuffered() {
+    if (!bufferedBytes) { resetBuffer(); return; }
+    const pcm = new Uint8Array(bufferedBytes);
+    let offset = 0;
+    for (const packet of packets) {
+      pcm.set(packet, offset);
+      offset += packet.length;
+    }
+    resetBuffer();
+    const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    const volume = new ReplyVolume(pcm);
+    const buffer = context.createBuffer(1, pcm.length / 2, REPLY_SAMPLE_RATE);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < channel.length; i++) channel[i] = volume.sample(samples.getInt16(i * 2, true) / 32768);
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    node.playbackRate.value = playbackRate;
+    node.connect(context.destination);
+    node.onended = () => {
+      node.disconnect();
+      sources.delete(node);
+      if (!sources.size) {
+        playAt = 0;
+        callbacks.speaking(false);
+      }
+    };
+    const start = Math.max(playAt, context.currentTime + .015);
+    node.start(start);
+    sources.set(node, { envelope: voiceEnvelope(pcm), start });
+    playAt = start + buffer.duration / playbackRate;
+    callbacks.speaking(true);
+  }
+  async function captureMicrophone() {
+    let captured: MediaStream;
+    try {
+      captured = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
+    } catch {
+      throw new Error('Chưa mở được micro. Cho phép truy cập micro trong trình duyệt rồi thử lại.');
+    }
+    if (closed) captured.getTracks().forEach(track => track.stop());
+    else {
+      stream = captured;
+      for (const track of captured.getAudioTracks()) {
+        track.enabled = !muted;
+        track.addEventListener('ended', () => {
+          if (!closed && !muted && stream === captured) callbacks.inputIssue?.();
+        });
+      }
+    }
+    return captured;
+  }
   return {
-    async start() {
+    async start(afterCue) {
       const script = URL.createObjectURL(new Blob([processorSource], { type: 'text/javascript' }));
-      const constraints = {
-        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-        latency: .02,
-      };
-      const capture = navigator.mediaDevices.getUserMedia({ audio: constraints }).then(captured => {
-        if (closed) captured.getTracks().forEach(track => track.stop());
-        else {
-          stream = captured;
-          captured.getAudioTracks().forEach(track => { track.enabled = !muted; });
-        }
-        return captured;
-      }, () => { throw new Error('Chưa mở được micro. Cho phép truy cập micro trong trình duyệt rồi thử lại.'); });
       const module = context.audioWorklet.addModule(script).finally(() => URL.revokeObjectURL(script));
+      const capture = afterCue
+        ? afterCue.then(() => closed ? undefined : captureMicrophone())
+        : captureMicrophone();
       const [, captured] = await Promise.all([context.resume(), capture, module]);
-      if (closed) return;
+      if (closed || !captured) return;
       input = context.createMediaStreamSource(captured);
       worklet = new AudioWorkletNode(context, 'sellerpilot-mic', { outputChannelCount: [1] });
       worklet.port.onmessage = event => {
@@ -93,40 +142,41 @@ export function createLiveAudio(callbacks: AudioCallbacks): LiveAudio {
       muted = value;
       stream?.getAudioTracks().forEach(track => { track.enabled = !value; });
     },
+    async restartInput() {
+      if (closed || muted) return;
+      await context.resume();
+      if (closed || muted || !worklet || stream?.getAudioTracks().some(track => track.readyState === 'live')) return;
+      const captured = await captureMicrophone();
+      if (closed) return;
+      input?.disconnect();
+      input = context.createMediaStreamSource(captured);
+      input.connect(worklet);
+    },
     play(pcm) {
-      if (closed || !pcm.length) return;
-      if (playAt - context.currentTime > MAX_PLAYBACK_SECONDS) {
-        callbacks.error('Âm thanh Live bị tồn đọng. Bạn mở lại phiên nhé.'); return;
+      if (closed || !pcm.length || pcm.length % 2 || replyOverflow) return;
+      const totalSeconds = (bufferedBytes + pcm.length) / (2 * REPLY_SAMPLE_RATE)
+        + Math.max(0, playAt - context.currentTime) * playbackRate;
+      if (totalSeconds > MAX_PLAYBACK_SECONDS) {
+        replyOverflow = true;
+        callbacks.playbackIssue?.();
+        return;
       }
-      const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-      const buffer = context.createBuffer(1, pcm.length / 2, REPLY_SAMPLE_RATE);
-      const channel = buffer.getChannelData(0);
-      for (let i = 0; i < channel.length; i++) channel[i] = volume.sample(samples.getInt16(i * 2, true) / 32768);
-      const node = context.createBufferSource();
-      node.buffer = buffer;
-      node.playbackRate.value = playbackRate;
-      node.connect(context.destination);
-      sources.add(node);
-      node.onended = () => {
-        node.disconnect();
-        sources.delete(node);
-        if (!sources.size) {
-          if (replyFinished) playAt = 0;
-          callbacks.speaking(false);
-        }
-      };
-      replyFinished = false;
-      const now = context.currentTime;
-      const start = playAt > now ? playAt : now + (playAt ? RECOVERY_BUFFER : FIRST_PLAY_BUFFER);
-      node.start(start);
-      playAt = start + buffer.duration / playbackRate;
-      callbacks.speaking(true);
+      packets.push(pcm);
+      bufferedBytes += pcm.length;
     },
     flush() {
-      replyFinished = true;
-      if (!sources.size) playAt = 0;
+      scheduleBuffered();
+      if (!sources.size) callbacks.speaking(false);
     },
     interrupt,
+    level() {
+      const heard = context.currentTime - (context.outputLatency || 0);
+      for (const { envelope, start } of sources.values()) {
+        const value = envelopeAt(envelope, (heard - start) * playbackRate);
+        if (value) return value;
+      }
+      return 0;
+    },
     close() {
       if (closed) return;
       closed = true;

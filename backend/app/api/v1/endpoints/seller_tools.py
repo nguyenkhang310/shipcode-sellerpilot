@@ -36,7 +36,7 @@ def get_shop(request: Request) -> UTEMallRepository:
 def shop_error(error: Exception) -> HTTPException:
     if isinstance(error, ShopItemNotFoundError):
         return HTTPException(status_code=404, detail={"code": "sku_not_found", "message": "Không tìm thấy SKU"})
-    return HTTPException(status_code=503, detail={"code": "shop_database_unavailable", "message": "Không đọc được database Shopee"})
+    return HTTPException(status_code=503, detail={"code": "shop_database_unavailable", "message": "Mình chưa đọc được dữ liệu của shop. Bạn thử lại sau một chút nhé."})
 
 
 @router.get("/shop/summary", response_model=ShopSummaryResponse)
@@ -44,6 +44,8 @@ def get_shop_summary(
     shop: UTEMallRepository = Depends(get_shop),
     day: date | None = Query(default=None, alias="date"),
 ) -> ShopSummaryResponse:
+    if day and day.year < 1970:
+        raise HTTPException(status_code=422, detail="Chọn một ngày từ năm 1970 đến hôm nay.")
     local_day = day or datetime.now(shop.timezone).date()
     try:
         return ShopSummaryResponse(data=shop.summary(local_day))
@@ -85,6 +87,8 @@ def propose_price_change(
         return ProposalResponse(data=proposal_to_dict(proposal))
     except (ShopItemNotFoundError, ShopDatabaseError) as error:
         raise shop_error(error) from error
+    except ProposalConflictError as error:
+        raise HTTPException(status_code=409, detail={"code": "proposal_conflict", "message": str(error)}) from error
     except PriceUnchangedError as error:
         raise HTTPException(
             status_code=409,

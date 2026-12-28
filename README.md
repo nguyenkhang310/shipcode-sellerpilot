@@ -344,7 +344,9 @@ key tiếp theo và tạm nghỉ riêng key vừa gặp 429. Các key có cùng 
 Model Live mặc định là `gemini-3.8-live`. Tiếng Việt có giọng nam Iapetus và giọng nữ Erinome.
 Sau khi chạy `npm ci` và khởi động lại `npm run demo`, đăng nhập rồi mở **Trợ lý**.
 Bấm nút sóng âm cạnh ô chat trống và cấp quyền micro khi được hỏi.
-Mục **Shop → Giọng trợ lý** lưu ngôn ngữ và lựa chọn giọng nam/nữ cho tiếng Việt và tiếng Anh.
+Mục **Shop → Ngôn ngữ ứng dụng** đổi toàn bộ app sang tiếng Việt, tiếng Anh hoặc tiếng Trung giản thể.
+Chat trả lời theo ngôn ngữ của câu hỏi. Tên sản phẩm, đơn hàng và nội dung do người bán nhập giữ nguyên.
+Mục **Shop → Giọng trợ lý** lưu ngôn ngữ và lựa chọn giọng nam/nữ cho ba ngôn ngữ này.
 Lựa chọn áp dụng cho giọng nói, nhận diện lời nói và báo cáo của phiên Live tiếp theo.
 Web dùng `http://localhost:8081` hoặc HTTPS để trình duyệt cho phép micro. Trên
 iOS/Android dùng Expo Go tương thích SDK 58 và quét QR mới. Nếu dùng bản native
@@ -363,7 +365,7 @@ vào bản nháp ngay khi chọn xong. Khi trợ lý đọc lại thông tin, b�
 giữ lại các ảnh đã có trong bản nháp.
 
 Live phát lời chào lưu sẵn theo ngôn ngữ và giọng đã chọn trong lúc kết nối.
-Micro bắt đầu nghe sau lời chào. Dùng nút mic để tắt hoặc bật trong phiên và
+Tiếng Trung chưa có lời chào lưu sẵn. Micro bắt đầu nghe sau lời chào. Dùng nút mic để tắt hoặc bật trong phiên và
 chỉnh âm lượng bằng nút âm lượng của thiết bị. Live tối đa 3 phút. Bản chép lời và báo cáo
 được lưu trong cùng cuộc chat. SellerPilot không lưu bản ghi âm Live.
 

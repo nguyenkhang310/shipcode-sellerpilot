@@ -36,4 +36,4 @@ async function enterApp(page) {
   await page.getByTestId('auth-login-scene').waitFor({ state: 'detached' });
   await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="auth-protected-scene"]')).opacity === '1');
 }
-module.exports = { snapshot, mockApi, enterApp };
+module.exports = { snapshot, mockApi, identity, enterApp };

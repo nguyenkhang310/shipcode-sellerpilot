@@ -347,7 +347,7 @@ async def advance_product_draft(
     elif draft.status == "ready" and not wants_copy and _is_publish_command(message):
         published = publish_product_draft(session, shop, draft.id)
         answer = (
-            f"Đã đăng **{published.name}** lên gian hàng UTech Official. "
+            f"Đã đăng **{published.name}** lên gian hàng. "
             f"SKU **{published.sku}** đã đồng bộ với mục Sản phẩm và tồn kho."
         )
         return _save_draft_turn(

@@ -21,7 +21,7 @@ from app.models.product_draft import ProductDraft
 from app.models.product_edit import ProductEditProposal
 from app.services.conversation_state import ensure_conversation_open
 from app.services.product_drafts import delete_draft_images
-from app.services.conversations import recent_runs, turn_data
+from app.services.conversations import recent_runs, shown_message, turn_data
 from app.services.chat_requests import request_key
 
 router = APIRouter(tags=["seller chat"])
@@ -91,7 +91,7 @@ def conversations(session: Session = Depends(get_session), shop: UTEMallReposito
     items = []
     for group in groups:
         first, last = session.get(AgentRun, group.first_id), session.get(AgentRun, group.last_id)
-        items.append({"id": group.conversation_id, "title": first.message[:80],
+        items.append({"id": group.conversation_id, "title": shown_message(first, json.loads(first.facts_json))[:80],
                       "updated_at": last.created_at.isoformat() + "Z", "turns": group.turns,
                       "is_pinned": group.pinned_at is not None})
     return {"data": {"items": items}}

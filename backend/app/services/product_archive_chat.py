@@ -17,6 +17,7 @@ from app.services.seller_tools import ProposalConflictError
 DELETE = re.compile(r'^(?:(?:ban|hay|vui long|minh muon|toi muon|giup minh|giup toi) )*'
                     r'(?:xoa(?: khoi gian hang)?|go khoi gian hang|bo khoi shop) '
                     r'(?:san pham|mat hang|mon|sku|(?:cai|mau)(?= (?:nay|do)\b))\b'
+                    r'|^(?:(?:ban|hay|vui long|giup minh|giup toi) )*(?:go|bo) (?:san pham|mat hang|mon|sku)\b(?=.* (?:khoi|ra khoi) (?:gian hang|shop)\b)'
                     r'|^(?:please )?(?:delete|remove) (?:this product|the product|product|sku)\b')
 
 
@@ -32,7 +33,7 @@ def prepare_product_removal(session, shop, message, conversation_id):
     message = normalize('NFC', message)
     prefix = DELETE.match(plain(message).casefold().strip())
     target = (message.strip()[prefix.end():] if prefix else message).strip(' .,:!"“”')
-    target = re.sub(r'\s+(?:ra |khỏi )(?:gian hàng|shop)|\s+(?:giúp mình|giúp tôi|nha|nhé|from the shop)$',
+    target = re.sub(r'\s+(?:ra khỏi|khỏi|ra) (?:gian hàng|shop)|\s+(?:giúp mình|giúp tôi|nha|nhé|from the shop)$',
                     '', target, flags=re.I).strip()
     sku = extract_sku(message.casefold()) or (extract_sku('sku ' + target.lower())
         if not prefix or prefix.group().endswith('sku') else None)

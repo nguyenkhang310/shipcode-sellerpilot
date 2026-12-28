@@ -11,7 +11,11 @@ from app.services.seller_voice import money
 
 LABELS = {'pending': 'Chờ xác nhận', 'paid': 'Chờ lấy hàng', 'shipped': 'Đang giao',
           'delivered': 'Đã giao', 'cancelled': 'Đã hủy', 'returned': 'Đã hoàn hàng'}
-ID = r'(?:don(?: hang)?\s*(?:so\s*|ma\s*)?#?\s*|#)([1-9]\d{0,9})\b'
+# "đơn 7 ngày qua", "đơn 5 triệu" and "đơn 28/12" count something; they do not name order 7, 5 or 28.
+_NOT_ID = (r'(?!\s*(?:%|[.,/-]\d|(?:trieu|tr|k|nghin|ngan|ty|ti|dong|d|vnd|cu|xi|tram|chuc|tuan|thang|nam|phut|'
+           r'san pham|sp|mon|cai|chiec|mat hang|loai|sku|kg|khach|nguoi|ngay(?! mai)|'
+           r'gio(?! (?:sao|the nao|ra sao|toi|o dau|dang)))\b))')
+ID = r'(?:don(?: hang)?\s*(?:so\s*|ma\s*)?#?\s*|#)([1-9]\d{0,9})\b' + _NOT_ID
 TRACKING = re.compile(r'\b(?:ma van don|ma theo doi|van don|tracking)\b')
 ORDER_EDIT = re.compile(r'\b(?:huy|xac nhan|ban giao|hoan tat|sua|doi)\b')
 

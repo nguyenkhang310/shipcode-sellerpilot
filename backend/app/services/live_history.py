@@ -10,7 +10,7 @@ from app.models.agent_run import AgentRun
 from app.services.auth import verify_seller
 from app.services.conversation_state import ensure_conversation_open
 from app.services.conversations import conversation_memory, conversation_product, history_messages, turn_data
-from app.services.live_language import incomplete_shop_phrase, merge_transcript, repeat_question
+from app.services.live_language import incomplete_shop_phrase, merge_transcript, repeat_question, say, spoken_language
 
 
 @dataclass
@@ -26,6 +26,7 @@ class SpokenTurn:
     copy_amounts: list[str]
     copy_choice_touched: bool
     expecting_title: bool
+    language: str = 'vi'
 
 
 class LiveHistory:
@@ -34,7 +35,7 @@ class LiveHistory:
         self.token = token
         self.conversation_id = str(conversation_id)
         self.model = model
-        self.language = language
+        self.language = language  # Follows the seller from one spoken turn to the next.
         self.turn_id = str(uuid4())
         self.unclear = False
         self.user = self.assistant = ''
@@ -64,7 +65,7 @@ class LiveHistory:
                     self.copy_amounts = facts.get('live_copy_amounts', [])
                     self.expecting_title = facts.get('live_expecting_title', False)
                     break
-            messages = [{**row, 'content': row['content'][:420]} for row in history_messages(runs[-4:])]
+            messages = history_messages(runs)
             facts = conversation_product(session, shop, self.conversation_id, runs, since)
         selected = facts.get('selected_product')
         if selected and selected.get('found') is not False:
@@ -75,11 +76,13 @@ class LiveHistory:
                       'stock': draft['stock'], 'status': 'draft'} if draft and draft['name'] else {})
         return messages, focus
 
-    def transcript(self, role, value, final=False):
+    def transcript(self, role, value, final=False, detected=None):
         attr, limit = ('user', 4000) if role == 'user' else ('assistant', 6000)
         previous = getattr(self, attr)
         merged = merge_transcript(previous, value, final=final)
         setattr(self, attr, merged[:limit])
+        if role == 'user':
+            self.language = spoken_language(self.user, detected, self.language)
 
     def result(self, result, facts):
         if len(self.results) < 4:
@@ -113,7 +116,7 @@ class LiveHistory:
             return None
         if unclear and not decision:
             if not incomplete_shop_phrase(user):
-                user = 'Unclear speech' if self.language == 'en' else 'Lời nói chưa rõ'
+                user = say(self.language, 'Lời nói chưa rõ', 'Unclear speech', '没听清楚')
             assistant = repeat_question(self.language)
         elif decision:
             assistant = decision[2]
@@ -126,8 +129,9 @@ class LiveHistory:
             focus = (facts.get('business_advisory') or {}).get('focus_product') or {}
             name = focus.get('name')
             if facts.get('product_reference_missing'):
-                assistant = (advice['answer'] if self.language == 'vi'
-                             else 'Which product would you like to work on? You can say its name or SKU.')
+                assistant = say(self.language, advice['answer'],
+                                'Which product would you like to work on? You can say its name or SKU.',
+                                '你想处理哪个商品？可以说名称或 SKU。')
             elif name and assistant and plain(name).casefold() not in plain(assistant).casefold():
                 assistant = f'**{name}**\n\n{assistant}'
             elif not assistant and not delegated:
@@ -136,18 +140,18 @@ class LiveHistory:
             if results:
                 assistant = '\n\n'.join(result.get('spoken_summary') or result['answer'] for result in results)
             elif completed:
-                assistant = ('I couldn’t answer that just now. Could you try again?' if self.language == 'en'
-                             else 'Mình chưa trả lời được câu vừa rồi. Bạn thử nói lại nhé.')
+                assistant = say(self.language, 'Mình chưa trả lời được câu vừa rồi. Bạn thử nói lại nhé.',
+                                'I couldn’t answer that just now. Could you try again?', '刚才没能回答上来，请再说一遍好吗？')
             else:
-                assistant = ('Live ended before a reply.' if self.language == 'en'
-                             else 'Phiên Live đã kết thúc trước khi có câu trả lời.')
+                assistant = say(self.language, 'Phiên Live đã kết thúc trước khi có câu trả lời.',
+                                'Live ended before a reply.', 'Live 在回答之前就结束了。')
         return SpokenTurn(identifier, user, assistant, results, decision, delegated, selection,
-                          self.copy_subject, self.copy_amounts, copy_changed, self.expecting_title)
+                          self.copy_subject, self.copy_amounts, copy_changed, self.expecting_title, self.language)
 
     def save(self, pending: SpokenTurn):
         shop = self.state.shop_repository
         tenant = shop.seller_shop_slug or 'local'
-        facts = {'voice': True, 'live_turn_id': pending.id, 'live_language': self.language, 'live_results': pending.results}
+        facts = {'voice': True, 'live_turn_id': pending.id, 'live_language': pending.language, 'live_results': pending.results}
         if pending.copy_choice_touched:
             facts['live_copy_subject'] = pending.copy_subject
             facts['live_copy_amounts'] = pending.copy_amounts

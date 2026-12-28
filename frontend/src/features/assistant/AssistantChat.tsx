@@ -1,11 +1,15 @@
 import { ProtectedImage } from '../../components/ui/ProtectedImage';
-import { dockContentInset } from '../../components/layout/dockGeometry';
+import { useBottomInset, useWideLayout } from '../../components/layout/useLayout';
+import { EdgeFade } from '../../components/ui/EdgeFade';
+import { Tap } from '../../components/ui/Tap';
+import { useI18n } from '../../i18n/LanguageProvider';
+import type { AppLanguage } from '../../i18n/languages';
+import { translateText, type Message as MessageKey } from '../../i18n/translate';
+import type { AskQuestion } from './question';
 import { SystemIcon } from '../../components/ui/SystemIcon';
-import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Platform, Pressable, ScrollView, ScrollViewInstance, Share, Text, TextInput, TextInputInstance, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Platform, ScrollView, ScrollViewInstance, Share, Text, TextInput, TextInputInstance, useWindowDimensions, View } from 'react-native';
 import { cancelChatRequest, createMessageId, isTerminalChatError, recoverChatRequest } from '../../api/chatRequests';
 import { API_URL, ApiError } from '../../api/client';
 import { inExtension, isShopeeExtension } from '../../integrations/extension';
@@ -13,9 +17,10 @@ import { decidePriceProposal, decideProductDraft, decideProductEdit, deleteConve
 import { ChatData, ConversationSummary, PriceProposal, ProductDraft, ProductEditProposal } from '../../api/types';
 import { ProductEditCard } from './ProductEditCard';
 import { ProductDraftCard } from './ProductDraftCard';
+import { PriceProposalCard } from './PriceProposalCard';
+import { ChatWelcome } from './ChatWelcome';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { useTheme } from '../../theme/ThemeProvider';
-import { money } from '../dashboard/DashboardScreen';
 import { MessageText } from './MessageText';
 import { ChatReportCard } from './ChatReportCard';
 import { TypingIndicator } from './TypingIndicator';
@@ -27,24 +32,23 @@ import { OrderEditor } from '../dashboard/OrderEditor';
 import { OrderChatAction } from './OrderChatAction';
 import { useAuth } from '../auth/AuthProvider';
 import { LiveConversation, type LiveCaption, type LiveConversationHandle, type LiveShopResult } from './live/LiveConversation';
-import { LiveOrb } from './live/LiveOrb';
+import { LiveLight } from './live/LiveLight';
 import { useLivePreferences } from './live/preferences';
 import { encodeProductImage, pickProductImages, type PendingImage } from './productImages';
 
-export type AssistantHandle = { newConversation: () => void; openHistory: () => void; ask: (message: string) => void };
-type PendingChat = { id: string; conversationId: string; text: string; phase: 'uploading' | 'sending' | 'cancelling'; uploadId?: string };
+export type AssistantHandle = { newConversation: () => void; openHistory: () => void; ask: AskQuestion };
+type PendingChat = { id: string; conversationId: string; text: string; phase: 'uploading' | 'sending' | 'cancelling'; uploadId?: string;
+  /** Sent again unchanged on a retry, even if the app's language changed meanwhile. */
+  language?: AppLanguage; source?: string };
 const MAX_PRODUCT_IMAGES = 6;
+const PHOTO_REQUEST = 'Tạo bản nháp sản phẩm từ các ảnh này. Tự viết tiêu đề và mô tả, hỏi lại nếu chưa rõ sản phẩm.' satisfies MessageKey;
+/** Keeps the first message clear of the Live light under the header. */
+const LIVE_LIGHT_SPACE = 92;
 const INPUT_MIN_HEIGHT = 46;
 const INPUT_MAX_HEIGHT = 128;
 const INPUT_LINE_HEIGHT = 23;
 const INPUT_VERTICAL_PADDING = 21;
 const STORAGE_BASE = 'sellerpilot:conversation:' + (inExtension() ? location.origin + ':' + new URLSearchParams(location.search).get('scope') : API_URL);
-const PROMPTS = [
-  { icon: 'trend', title: 'Hôm nay shop thế nào?', message: 'Hôm nay shop có bao nhiêu đơn và giá trị đơn hàng bao nhiêu?' },
-  { icon: 'inventory', title: 'Kiểm tra hàng sắp hết', message: 'Những sản phẩm nào sắp hết hàng?' },
-  { icon: 'search', title: 'Tìm sản phẩm trong shop', message: 'Shop đang có những sản phẩm nào?' },
-  { icon: 'plan', title: 'Lập kế hoạch cho shop', message: 'Phân tích số liệu 7 ngày qua và lập kế hoạch kinh doanh 7 ngày tới. Chọn sản phẩm ưu tiên, lịch hành động, ý tưởng video TikTok và cách đo kết quả.' },
-] as const;
 const readableError = (e: unknown) => e instanceof ApiError
   ? e.code === 'active_product_draft' ? 'Máy chủ đang dùng luồng nhận ảnh cũ. Cần khởi động lại backend để nhận ảnh bổ sung; ảnh và lời nhắn của bạn vẫn được giữ.' : e.message
   : 'Chưa kết nối được SellerPilot. Kiểm tra Wi-Fi và máy đang chạy backend, rồi thử lại.';
@@ -62,7 +66,8 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
   const STORAGE = STORAGE_BASE + (auth?.user ? ':' + auth.user.shop.slug + ':' + auth.user.user.id : '');
   const { height: windowHeight, width: windowWidth, fontScale } = useWindowDimensions();
   const compact = windowHeight < 740 || keyboardVisible;
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset(), wide = useWideLayout();
+  const { t, tr, language } = useI18n();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
@@ -284,12 +289,12 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
   }
   function confirmDelete(item: ConversationSummary) {
     if (Platform.OS === 'web') {
-      if (window.confirm('Xóa cuộc trò chuyện này? Không thể khôi phục.')) void removeHistory(item);
-    } else Alert.alert('Xóa cuộc trò chuyện?', 'Không thể khôi phục lịch sử này.', [
-      { text: 'Hủy', style: 'cancel' }, { text: 'Xóa', style: 'destructive', onPress: () => void removeHistory(item) },
+      if (window.confirm(t('Xóa cuộc trò chuyện này? Không thể khôi phục.'))) void removeHistory(item);
+    } else Alert.alert(t('Xóa cuộc trò chuyện?'), t('Không thể khôi phục lịch sử này.'), [
+      { text: t('Hủy'), style: 'cancel' }, { text: t('Xóa'), style: 'destructive', onPress: () => void removeHistory(item) },
     ]);
   }
-  async function send(value = draft, retry = false) {
+  async function send(value = draft, retry = false, source?: string) {
     const text = value.trim();
     if (lock.current || decisionLock.current || imageSelection.current || liveOpen || liveDraining) return;
     if (retry && pendingChat.current?.phase === 'uploading') {
@@ -339,7 +344,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     setError(''); setFailedMessage('');
     const version = generation.current, controller = new AbortController(); request.current = controller;
     const entry: PendingChat = pendingChat.current || {
-      id: createMessageId(), conversationId: conversationRef.current || createMessageId(), text, phase: 'sending',
+      id: createMessageId(), conversationId: conversationRef.current || createMessageId(), text, phase: 'sending', language, source,
     };
     pendingChat.current = entry;
     const userId = 'local:' + entry.id;
@@ -353,7 +358,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       await AsyncStorage.multiSet([[STORAGE, entry.conversationId], [STORAGE + ':pending', JSON.stringify(entry)]]);
       if (generation.current !== version) return;
       remember(entry.conversationId);
-      const { data } = await sendSellerMessage(text, controller.signal, entry.conversationId, entry.id, retry);
+      const { data } = await sendSellerMessage(text, controller.signal, entry.conversationId, entry.id, retry, entry);
       if (generation.current !== version) return;
       appendAnswer(data);
       await clearPending(entry);
@@ -368,9 +373,10 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       setFailedMessage(text); setError(readableError(e));
     } finally { if (version === generation.current) { lock.current = false; setBusy(false); request.current = null; } }
   }
-  useImperativeHandle(ref, () => ({ newConversation, openHistory, ask: (text) => {
-    if (lock.current) { setDraft(text); onToast?.('Đã điền câu hỏi. Bạn có thể gửi khi phản hồi hiện tại hoàn tất.'); }
-    else void send(text);
+  useImperativeHandle(ref, () => ({ newConversation, openHistory, ask: (message, values) => {
+    const text = t(message, values);
+    if (lock.current) { setDraft(text); onToast?.(t('Đã điền câu hỏi. Bạn có thể gửi khi phản hồi hiện tại hoàn tất.')); }
+    else void send(text, false, translateText('vi', message, values));
   } }));
   useEffect(() => {
     const version = generation.current;
@@ -456,7 +462,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       if (version !== generation.current) return;
       setMessages(items => items.map(item => item.response?.proposal?.id === data.id
         ? { ...item, response: { ...item.response, proposal: data } } : item));
-      onToast?.(data.status === 'approved' ? 'Đã cập nhật giá trên shop.' : data.status === 'rejected' ? 'Đã bỏ qua đề xuất. Giá giữ nguyên.' : 'Giá đã thay đổi. Hãy tạo đề xuất mới.');
+      onToast?.(t(data.status === 'approved' ? 'Đã cập nhật giá trên shop.' : data.status === 'rejected' ? 'Đã bỏ qua đề xuất. Giá giữ nguyên.' : 'Giá đã thay đổi. Hãy tạo đề xuất mới.'));
     } catch (e) {
       onShopChanged?.(); // A lost reply may follow a successful server-side write.
       if (version !== generation.current) return;
@@ -477,7 +483,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       if (version !== generation.current) return;
       setMessages(items => items.map(item => item.response?.product_edit_proposal?.id === data.id
         ? { ...item, response: { ...item.response, product_edit_proposal: data } } : item));
-      if (data.status === 'approved') onToast?.(data.action === 'archive' ? 'Đã xóa sản phẩm khỏi gian hàng.' : 'Đã cập nhật sản phẩm trên shop.');
+      if (data.status === 'approved') onToast?.(t(data.action === 'archive' ? 'Đã xóa sản phẩm khỏi gian hàng.' : 'Đã cập nhật sản phẩm trên shop.'));
     } catch (e) {
       onShopChanged?.();
       if (version !== generation.current) return;
@@ -492,7 +498,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     setError('');
     const remaining = MAX_PRODUCT_IMAGES - pendingImages.length;
     if (remaining <= 0) {
-      setError(`Mỗi sản phẩm chọn tối đa ${MAX_PRODUCT_IMAGES} ảnh.`);
+      setError(t('Mỗi sản phẩm chọn tối đa {max} ảnh.', { max: MAX_PRODUCT_IMAGES }));
       return;
     }
     imageSelection.current = true; setSelectingImages(true);
@@ -510,9 +516,10 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     lock.current = true; setBusy(true); setFailedMessage('');
     setError(''); setPendingImages([]); setDraft('');
     const version = generation.current, controller = new AbortController(); request.current = controller;
-    const listingRequest = text || 'Tạo bản nháp sản phẩm từ các ảnh này. Tự viết tiêu đề và mô tả, hỏi lại nếu chưa rõ sản phẩm.';
+    const listingRequest = text || t(PHOTO_REQUEST);
     const entry: PendingChat = { id: createMessageId(), uploadId: createMessageId(),
-      conversationId: conversationRef.current || createMessageId(), text: listingRequest, phase: 'uploading' };
+      conversationId: conversationRef.current || createMessageId(), text: listingRequest, phase: 'uploading',
+      language, source: text ? undefined : PHOTO_REQUEST };
     pendingChat.current = entry;
     const userId = 'local:' + entry.id;
     userScrollUntil.current = 0; nearBottom.current = true; setShowLatest(false);
@@ -534,13 +541,13 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       setMessages(items => [...items, {
         id: userId,
         role: 'user',
-        text: text || `Đã gửi ${preparedAssets.length} ảnh sản phẩm`,
+        text: text || t('Đã gửi {count} ảnh sản phẩm', { count: preparedAssets.length }),
         imageUris: preparedAssets.map(asset => asset.uri),
       }]);
       entry.phase = 'sending';
       await AsyncStorage.setItem(STORAGE + ':pending', JSON.stringify(entry));
       if (generation.current !== version) return;
-      const response = (await sendSellerMessage(listingRequest, controller.signal, entry.conversationId, entry.id)).data;
+      const response = (await sendSellerMessage(listingRequest, controller.signal, entry.conversationId, entry.id, false, entry)).data;
       if (generation.current !== version) return;
       appendAnswer(response);
       await clearPending(entry);
@@ -583,7 +590,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         } catch { /* ignore */ }
       }
       if (version !== generation.current || conversationRef.current !== decidedConversation) return;
-      onToast?.(data.status === 'filled' ? 'Đã điền form. Kiểm tra các mục trên trang người bán trước khi lưu.' : data.status === 'published' ? 'Đã đăng sản phẩm lên UTech Official.' : 'Đã hủy bản nháp sản phẩm.');
+      onToast?.(t(data.status === 'filled' ? 'Đã điền form. Kiểm tra các mục trên trang người bán trước khi lưu.' : data.status === 'published' ? 'Đã đăng sản phẩm lên gian hàng.' : 'Đã hủy bản nháp sản phẩm.'));
     } catch (e) {
       onShopChanged?.();
       if (version !== generation.current || conversationRef.current !== decidedConversation) return;
@@ -595,9 +602,9 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
   async function share(text: string) {
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(text); onToast?.('Đã sao chép câu trả lời.');
+        await navigator.clipboard.writeText(text); onToast?.(t('Đã sao chép câu trả lời.'));
       } else await Share.share({ message: text });
-    } catch { onToast?.('Chưa thể chia sẻ. Bạn có thể nhấn giữ để chọn văn bản.'); }
+    } catch { onToast?.(t('Chưa thể chia sẻ. Bạn có thể nhấn giữ để chọn văn bản.')); }
   }
   const last = messages[messages.length - 1];
   const decisionPending = decision !== null || productDecision !== null || editBusy !== null;
@@ -616,11 +623,11 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     const proposal = message.response?.product_edit_proposal;
     return proposal ? [[proposal.id, message.id] as const] : [];
   })), [messages]);
-  const proposalLabel = { approved: 'Đã cập nhật trên shop', rejected: 'Đã bỏ qua · Giá giữ nguyên', conflict: 'Giá đã thay đổi · Cần tạo đề xuất mới', pending: 'Chờ xác nhận' };
 
   return <View style={ui.chat}>
+    {hasThread && !liveOpen ? <View style={{ height: 0, zIndex: 1 }}><EdgeFade edge="bottom" size={16} /></View> : null}
     <ScrollView ref={scroll} testID="chat-scroll" style={{ flex: 1 }} automaticallyAdjustKeyboardInsets={false} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
-      contentContainerStyle={[ui.chatScroll, !hasThread && ui.chatEmpty]}
+      contentContainerStyle={[ui.chatScroll, ui.chatColumn, !hasThread && ui.chatEmpty, liveOpen && { paddingTop: LIVE_LIGHT_SPACE }]}
       onLayout={() => { if (hasThread) followBottom(false); }}
       onScrollBeginDrag={() => {
         dragging.current = true;
@@ -646,21 +653,16 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         else if (nearBottom.current) followBottom(!liveOpen && !dragging.current);
         else if (!readingReport.current) setShowLatest(true);
       }}>
-      {!hasThread && liveOpen ? <Animated.View style={[ui.welcome, {
+      {!hasThread && liveOpen ? <Animated.View style={[ui.welcome, { alignItems: 'center',
         opacity: liveProgress.interpolate({ inputRange: [0, .25, 1], outputRange: [0, 0, 1] }),
         transform: [{ scale: liveProgress.interpolate({ inputRange: [0, 1], outputRange: [.84, 1] }) }],
       }]}>
-        <View style={{ width: 94, height: 94, borderRadius: 47, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-          <LiveOrb round animate={!reduceMotion} />
-          <SystemIcon name="pulse-outline" size={27} color="#F4F6FF" />
-        </View>
-        <Text accessibilityRole="header" style={[ui.listTitle, { marginTop: 14 }]}>SellerPilot Live</Text>
+        <Text accessibilityRole="header" style={ui.sectionTitle}>SellerPilot Live</Text>
+        <Text style={[ui.caption, { fontSize: 15, lineHeight: 22, textAlign: 'center', maxWidth: 300 }]}>{t('Cứ nói như đang trò chuyện. Ví dụ: “Hôm nay shop bán được bao nhiêu?”')}</Text>
+        <Text style={[ui.caption, { textAlign: 'center', maxWidth: 300, marginTop: 6 }]}>{t('Tiếng Việt, English hay 中文 đều được.')}</Text>
       </Animated.View> : null}
-      {!hasThread && !restoring && !liveOpen ? <>
-        <View style={ui.welcome}><BrandLogo size={desktop ? 40 : keyboardVisible ? 40 : 56} /><Text accessibilityRole="header" style={[ui.welcomeTitle, { marginTop: desktop ? 16 : compact ? 16 : 24 }, !desktop && compact && { fontSize: 28, lineHeight: 36 }, keyboardVisible && { fontSize: 23, lineHeight: 30, letterSpacing: -.6 }]}>Mình giúp gì{ '\n' }cho shop hôm nay?</Text></View>
-        {!keyboardVisible ? <View style={[ui.promptGrid, compact && { marginTop: 22 }]}>{PROMPTS.map(prompt => <Pressable key={prompt.title} accessibilityRole="button" accessibilityLabel={prompt.title} onPress={() => void send(prompt.message)} style={({ pressed }) => [ui.prompt, !desktop && compact && { minHeight: 84, padding: 12, gap: 8 }, pressed && { opacity: .65 }]}><InterfaceIcon name={prompt.icon} size={desktop ? 18 : compact ? 20 : 22} color={BRAND.navy} /><Text style={ui.promptText}>{prompt.title}</Text></Pressable>)}</View> : null}
-      </> : null}
-      {restoring ? <View style={ui.thinking}><ActivityIndicator color={BRAND.navy} /><Text style={ui.thinkingText}>Đang mở hội thoại…</Text></View> : <View style={ui.thread} onLayout={event => { threadTop.current = event.nativeEvent.layout.y; }}>
+      {!hasThread && !restoring && !liveOpen ? <ChatWelcome compact={compact} titleOnly={keyboardVisible} onAsk={message => void send(t(message), false, message)} /> : null}
+      {restoring ? <View style={ui.thinking}><ActivityIndicator color={BRAND.orangeInk} /><Text style={ui.thinkingText}>{t('Đang mở hội thoại…')}</Text></View> : <View style={ui.thread} onLayout={event => { threadTop.current = event.nativeEvent.layout.y; }}>
         {threadMessages.map(message => {
           if (message.role === 'user') {
             const images = message.imageUris ?? [];
@@ -674,61 +676,70 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
                     {images.map((uri, index) => <ProtectedImage key={uri + index} source={{ uri }}
                       style={ui.userImageMultiple} resizeMode="cover" />)}
                   </ScrollView> : null}
-                <Text selectable style={[ui.userText, images.length > 0 && ui.userTextWithMedia]}>{message.text}</Text>
+                <Text selectable style={[ui.userText, images.length > 0 && ui.userTextWithMedia]}>{images.length ? tr(message.text) : message.text}</Text>
               </View>
             </MessageEntrance>;
           }
           const { text, originalText, details, reports, results } = assistantContent(message);
           const showReports = !browserMode && reports.length > 0;
-          const orderResults = new Map(results.flatMap(result =>
-            result.order_id ? [[result.order_id, result.language] as const] : []));
+          const editProposal = message.response?.product_edit_proposal, priceProposal = message.response?.proposal;
+          const orderIds = [...new Set(results.flatMap(result => result.order_id ? [result.order_id] : []))];
           const body = [browserMode ? originalText : text, ...details].filter(Boolean).join('\n\n');
           return <MessageEntrance key={message.id} style={ui.assistantMessageRow}
             animate={!message.livePending && !message.response?.facts?.voice && message.id === last?.id} reduceMotion={reduceMotion}
             onLayout={showReports ? event => focusReport(message.id, event.nativeEvent.layout.y, Boolean(message.livePending)) : undefined}>
           <View style={ui.assistantContent}>
-            <View style={[ui.row, { gap: 7, marginBottom: 8 }]}><BrandLogo size={20} /><Text style={ui.assistantName}>SellerPilot</Text></View>
-            {body || showReports ? <View testID={showReports ? 'assistant-report-group' : undefined}
-              style={[ui.assistantBubble, showReports && ui.assistantReportBubble]}>
-              {body ? <View testID={showReports ? 'assistant-report-copy' : undefined} style={showReports && ui.assistantReportCopy}>
-                <MessageText text={body} />
-              </View> : null}
-              {showReports && reports.map(({key, report, language}, index) => <ChatReportCard key={key} report={report} language={language}
-                separated={Boolean(body) || index > 0} onInteract={holdReport} />)}
+            <View style={ui.assistantHead}><BrandLogo size={22} /><Text style={ui.assistantName}>SellerPilot</Text></View>
+            {body || showReports ? <View testID={showReports ? 'assistant-report-group' : undefined} style={ui.assistantBubble}>
+              {body ? <View testID={showReports ? 'assistant-report-copy' : undefined}><MessageText text={body} /></View> : null}
+              {showReports && reports.map(({ key, report }) => <ChatReportCard key={key} report={report} onInteract={holdReport} />)}
             </View> : null}
-          {message.response?.product_edit_proposal && latestEditCards.get(message.response.product_edit_proposal.id) === message.id
-            ? <ProductEditCard proposal={message.response.product_edit_proposal} busy={actionsDisabled} error={editErrors[message.response.product_edit_proposal.id]} onDecide={choice => void decideEdit(message.response!.product_edit_proposal!, choice)} /> : null}
-          {!browserMode && (orderResults.size ? Array.from(orderResults, ([id, language]) => (
-            <OrderChatAction key={id} action={{ id }} onOpen={showOrderFromChat} language={language} />
-          )) : <OrderChatAction action={message.response?.facts?.order_action} onOpen={showOrderFromChat} />)}
-          {message.response?.proposal ? <View style={ui.proposal}>
-            <View style={ui.proposalBody}><Text style={ui.proposalKicker}>{proposalLabel[message.response.proposal.status]}</Text><Text style={ui.listTitle}>{message.response.proposal.product_name}</Text><Text style={ui.caption}>SKU {message.response.proposal.sku}</Text><View style={ui.priceRow}><Text style={ui.oldPrice}>{money(message.response.proposal.old_price_vnd)}</Text><SystemIcon name="arrow-forward" size={17} color={IOS.secondary} /><Text style={ui.newPrice}>{money(message.response.proposal.new_price_vnd)}</Text></View>
-              {decisionErrors[message.response.proposal.id] ? <Text style={ui.error}>{decisionErrors[message.response.proposal.id]}</Text> : null}</View>
-            {message.response.proposal.status === 'pending' ? <View style={ui.proposalActions}><Pressable accessibilityRole="button" disabled={actionsDisabled} onPress={() => void decide(message.response!.proposal!, 'reject')} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8 }]}><Text style={ui.secondaryText}>Bỏ qua</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={'Xác nhận đổi giá SKU ' + message.response.proposal.sku} disabled={actionsDisabled} onPress={() => void decide(message.response!.proposal!, 'confirm')} style={[ui.primaryButton, { flex: 1.6, paddingHorizontal: 8 }, actionsDisabled && { opacity: .55 }]}>{decision === message.response.proposal.id ? <ActivityIndicator color="#FFF" size="small" /> : <SystemIcon name="checkmark" size={18} color="#FFF" />}<Text style={ui.primaryText}>Xác nhận đổi giá</Text></Pressable></View> : null}
-          </View> : null}
+          {editProposal && latestEditCards.get(editProposal.id) === message.id
+            ? <ProductEditCard proposal={editProposal} busy={actionsDisabled} error={editErrors[editProposal.id]} onDecide={choice => void decideEdit(editProposal, choice)} /> : null}
+          {!browserMode && (orderIds.length ? orderIds.map(id => <OrderChatAction key={id} action={{ id }} onOpen={showOrderFromChat} />)
+            : <OrderChatAction action={message.response?.facts?.order_action} onOpen={showOrderFromChat} />)}
+          {priceProposal ? <PriceProposalCard proposal={priceProposal} busy={actionsDisabled} saving={decision === priceProposal.id}
+            error={decisionErrors[priceProposal.id]} onDecide={choice => void decide(priceProposal, choice)} /> : null}
           {productCardMessageIds.has(message.id) && message.response?.product_draft ? <ProductDraftCard draft={message.response.product_draft} busy={actionsDisabled} saving={productDecision === message.response.product_draft.id} error={productErrors[message.response.product_draft.id]} browser={isShopeeExtension()} onDecide={choice => void decideDraft(message.response!.product_draft!, choice)} /> : null}
           {!message.livePending && (originalText || message.response?.mode === 'fallback') ? <View style={ui.messageActions}>
-            {originalText ? <Pressable accessibilityRole="button" accessibilityLabel={Platform.OS === 'web' ? 'Sao chép câu trả lời' : 'Chia sẻ câu trả lời'} onPress={() => void share(originalText)} style={ui.messageAction}><SystemIcon name={Platform.OS === 'web' ? 'copy-outline' : 'share-outline'} size={17} color={IOS.secondary} /></Pressable> : null}
-            {message.response?.mode === 'fallback' ? <Text style={ui.sourceText}>{fallbackLabel(message.response.fallback_reason)}</Text> : null}
+            {originalText ? <Tap accessibilityRole="button" accessibilityLabel={Platform.OS === 'web' ? t('Sao chép câu trả lời') : t('Chia sẻ câu trả lời')} onPress={() => void share(originalText)} style={ui.messageAction}><SystemIcon name={Platform.OS === 'web' ? 'copy-outline' : 'share-outline'} size={17} color={IOS.secondary} /></Tap> : null}
+            {message.response?.mode === 'fallback' ? <Text style={ui.sourceText}>{t(fallbackLabel(message.response.fallback_reason))}</Text> : null}
           </View> : null}
           </View></MessageEntrance>;
         })}
       </View>}
       {busy ? <TypingIndicator active={active} /> : null}
-      {error ? <View accessibilityLiveRegion="polite" style={ui.errorCard}><Text style={ui.error}>{error}</Text>{failedMessage ? <Pressable accessibilityRole="button" accessibilityLabel="Thử lại" disabled={busy} onPress={() => void send(failedMessage, true)} style={ui.secondaryButton}><SystemIcon name="refresh" color={BRAND.navy} size={17} /><Text style={ui.secondaryText}>Thử lại</Text></Pressable> : null}{pendingChat.current && !busy ? <Pressable accessibilityRole="button" accessibilityLabel="Dừng yêu cầu" onPress={() => void stop()} style={ui.secondaryButton}><Text style={ui.secondaryText}>Dừng yêu cầu</Text></Pressable> : null}</View> : null}
-      {!liveOpen && !busy && !restoring && !keyboardVisible && last?.response?.suggestions?.length ? <ScrollView testID="chat-follow-ups" horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, height: Math.ceil(48 * fontScale + 28), maxHeight: Math.ceil(48 * fontScale + 28), marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingBottom: 2, alignItems: 'center' }}>{last.response.suggestions.slice(0, 3).map(suggestion => <Pressable key={suggestion} accessibilityRole="button" onPress={() => void send(suggestion)} style={[ui.followUp, { minHeight: 44, maxWidth: 260, paddingVertical: 10 }]}><Text numberOfLines={2} style={[ui.followUpText, { flex: 0, flexShrink: 1 }]}>{suggestion}</Text><SystemIcon name="arrow-up-outline" size={15} color={BRAND.navy} /></Pressable>)}</ScrollView> : null}
+      {error ? <View accessibilityLiveRegion="polite" style={ui.errorCard}><Text style={ui.error}>{tr(error)}</Text>
+        {failedMessage || pendingChat.current && !busy ? <View style={[ui.row, { flexWrap: 'wrap', gap: 8 }]}>
+          {failedMessage ? <Tap accessibilityRole="button" accessibilityLabel={t('Thử lại')} disabled={busy} onPress={() => void send(failedMessage, true)} style={ui.secondaryButton}><SystemIcon name="refresh" color={IOS.label} size={17} /><Text style={ui.secondaryText}>{t('Thử lại')}</Text></Tap> : null}
+          {pendingChat.current && !busy ? <Tap accessibilityRole="button" accessibilityLabel={t('Dừng yêu cầu')} onPress={() => void stop()} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Dừng yêu cầu')}</Text></Tap> : null}
+        </View> : null}
+      </View> : null}
+      {!liveOpen && !busy && !restoring && !keyboardVisible && last?.response?.suggestions?.length ? <ScrollView testID="chat-follow-ups" horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        style={{ flexGrow: 0, height: Math.ceil(48 * fontScale + 12), maxHeight: Math.ceil(48 * fontScale + 12), marginTop: 14, marginHorizontal: desktop ? -14 : -18 }}
+        contentContainerStyle={{ gap: 8, paddingHorizontal: desktop ? 14 : 18, alignItems: 'center' }}>
+        {last.response.suggestions.slice(0, 3).map(suggestion => <Tap key={suggestion} accessibilityRole="button" onPress={() => void send(tr(suggestion), false, suggestion)} style={[ui.followUp, { maxWidth: 280 }]}>
+          <Text numberOfLines={2} style={[ui.followUpText, { flexShrink: 1 }]}>{tr(suggestion)}</Text>
+        </Tap>)}
+      </ScrollView> : null}
     </ScrollView>
-    {showLatest && hasThread ? <Pressable accessibilityRole="button" accessibilityLabel="Cuộn đến tin nhắn mới nhất" onPress={goBottom} style={[ui.circleButton, { position: 'absolute', right: 22, bottom: Math.max(12, composerAreaHeight + 12) }]}><SystemIcon name="arrow-down" size={20} color={BRAND.navy} /></Pressable> : null}
-    <View testID="chat-composer" onLayout={event => { const height = Math.ceil(event.nativeEvent.layout.height); setComposerAreaHeight(current => Math.abs(current - height) > 1 ? height : current); }} style={[ui.composerArea, { paddingBottom: desktop || extensionPanel || keyboardVisible ? 8 : dockContentInset(insets.bottom), flexShrink: 0 }]}>
-      <View>
+    {showLatest && hasThread ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: composerAreaHeight + 10, alignItems: 'center' }}>
+      <Tap accessibilityRole="button" accessibilityLabel={t('Cuộn đến tin nhắn mới nhất')} onPress={goBottom} style={[ui.circleButton, ui.float]}><SystemIcon name="arrow-down" size={20} color={IOS.label} /></Tap>
+    </View> : null}
+    <View testID="chat-composer" onLayout={event => { const height = Math.ceil(event.nativeEvent.layout.height); setComposerAreaHeight(current => Math.abs(current - height) > 1 ? height : current); }} style={[ui.composerArea, { paddingBottom: desktop || extensionPanel || keyboardVisible ? 8 : bottomInset, flexShrink: 0 }]}>
+      {hasThread ? <EdgeFade edge="top" /> : null}
+      <View style={ui.chatColumn}>
       <Animated.View pointerEvents={liveOpen ? 'none' : 'auto'} accessibilityElementsHidden={liveOpen} aria-hidden={liveOpen}
         importantForAccessibility={liveOpen ? 'no-hide-descendants' : 'auto'}
         style={liveOpen ? { position: 'absolute', bottom: 0, left: 0, right: 0, opacity: composerOpacity } : undefined}>
-      {pendingImages.length ? <ScrollView testID="attachment-strip" horizontal style={ui.attachmentScroller} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={ui.attachmentRow}>{pendingImages.map((pendingImage, index) => <View key={pendingImage.uri + index} style={ui.attachmentPreview}><ProtectedImage source={{ uri: pendingImage.uri }} style={ui.attachmentImage} resizeMode="cover" /><Pressable accessibilityRole="button" accessibilityLabel={`Bỏ ảnh số ${index + 1}`} hitSlop={10} onPress={() => setPendingImages(items => items.filter((_item, itemIndex) => itemIndex !== index))} style={ui.attachmentRemove}><SystemIcon name="close" size={17} color="#FFF" /></Pressable></View>)}{pendingImages.length < MAX_PRODUCT_IMAGES ? <Pressable accessibilityRole="button" accessibilityLabel="Thêm ảnh sản phẩm" onPress={() => void pickProductImage()} style={ui.attachmentAdd}><SystemIcon name="add" size={25} color={BRAND.navy} /><Text style={ui.attachmentCount}>{pendingImages.length}/{MAX_PRODUCT_IMAGES}</Text></Pressable> : null}</ScrollView> : null}
-      <View style={ui.composer}><Pressable accessibilityRole="button" accessibilityLabel="Mở thư viện ảnh" disabled={actionsDisabled}
-        onPress={() => void pickProductImage()} style={ui.composerPlus}><SystemIcon name="add" size={27} color={BRAND.navy} /></Pressable>
-        <View style={ui.composerInputFrame}><TextInput ref={input} accessibilityLabel="Nhắn cho SellerPilot" placeholder={pendingImages.length ? 'Thêm yêu cầu…' : 'Hỏi SellerPilot…'} placeholderTextColor={IOS.secondary} value={draft} onChangeText={value => { setDraft(value); if (!value) setInputHeight(INPUT_MIN_HEIGHT); }} multiline maxLength={4000} scrollEnabled={inputHeight >= INPUT_MAX_HEIGHT - 1} returnKeyType="default" blurOnSubmit={false}
-          onKeyPress={extensionPanel && Platform.OS === 'web' ? event => {
+      {pendingImages.length ? <ScrollView testID="attachment-strip" horizontal style={ui.attachmentScroller} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={ui.attachmentRow}>
+        {pendingImages.map((pendingImage, index) => <View key={pendingImage.uri + index} style={ui.attachmentPreview}><ProtectedImage source={{ uri: pendingImage.uri }} style={ui.attachmentImage} resizeMode="cover" /><Tap accessibilityRole="button" accessibilityLabel={t('Bỏ ảnh số {index}', { index: index + 1 })} hitSlop={10} onPress={() => setPendingImages(items => items.filter((_item, itemIndex) => itemIndex !== index))} style={ui.attachmentRemove}><SystemIcon name="close" size={15} color="#FFF" /></Tap></View>)}
+        {pendingImages.length < MAX_PRODUCT_IMAGES ? <Tap accessibilityRole="button" accessibilityLabel={t('Thêm ảnh sản phẩm')} onPress={() => void pickProductImage()} style={ui.attachmentAdd}><SystemIcon name="add" size={24} color={IOS.label} /><Text style={ui.attachmentCount}>{pendingImages.length}/{MAX_PRODUCT_IMAGES}</Text></Tap> : null}
+      </ScrollView> : null}
+      <View style={ui.composer}><Tap accessibilityRole="button" accessibilityLabel={t('Mở thư viện ảnh')} disabled={actionsDisabled}
+        onPress={() => void pickProductImage()} style={ui.composerPlus}><SystemIcon name="add" size={25} color={IOS.label} /></Tap>
+        <View style={ui.composerInputFrame}><TextInput ref={input} accessibilityLabel={t('Nhắn cho SellerPilot')} placeholder={pendingImages.length ? t('Thêm yêu cầu…') : t('Hỏi SellerPilot…')} placeholderTextColor={IOS.secondary} value={draft} onChangeText={value => { setDraft(value); if (!value) setInputHeight(INPUT_MIN_HEIGHT); }} multiline maxLength={4000} scrollEnabled={inputHeight >= INPUT_MAX_HEIGHT - 1} returnKeyType="default" blurOnSubmit={false}
+          onKeyPress={(extensionPanel || wide) && Platform.OS === 'web' ? event => {
             const key = event.nativeEvent as typeof event.nativeEvent & KeyboardEvent;
             if (key.key !== 'Enter' || key.shiftKey || key.isComposing || key.keyCode === 229) return;
             event.preventDefault();
@@ -736,11 +747,10 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
           } : undefined}
           onFocus={() => setTimeout(() => { if (nearBottom.current) scroll.current?.scrollToEnd({ animated: false }); }, 80)} style={[ui.composerInput, { height: inputHeight }]} editable={!restoring} />
           {Platform.OS !== 'web' ? <Text pointerEvents="none" accessible={false} aria-hidden onTextLayout={event => resizeComposerFromLines(event.nativeEvent.lines.length)} style={ui.composerMeasure}>{draft + '\u200B'}</Text> : null}</View>
-        {showLiveButton ? <Pressable accessibilityRole="button" accessibilityLabel="Trò chuyện Live" disabled={actionsDisabled || Boolean(pendingChat.current)} onPress={() => { input.current?.blur(); live.current?.start(); }} style={({pressed}) => [ui.send, pressed && { transform: [{ scale: .95 }] }]}>
-          <LiveOrb round />
-          <SystemIcon name="pulse-outline" size={21} color="#FFF" />
-        </Pressable> :
-          <Pressable accessibilityRole="button" accessibilityLabel={busy ? 'Dừng chờ phản hồi' : 'Gửi tin nhắn'} disabled={!busy && ((!draft.trim() && !pendingImages.length) || restoring || decisionPending || selectingImages || liveDraining)} onPress={() => { if (busy) { void stop(); } else void send(); }} style={({ pressed }) => [ui.send, !busy && ((!draft.trim() && !pendingImages.length) || restoring || liveDraining) && ui.sendDisabled, pressed && { opacity: .7 }]}><SystemIcon name={busy ? 'stop' : 'arrow-up'} size={23} color={busy || draft.trim() || pendingImages.length ? '#FFF' : IOS.tertiary} /></Pressable>}
+        {showLiveButton ? <Tap accessibilityRole="button" accessibilityLabel={t('Trò chuyện Live')} disabled={actionsDisabled || Boolean(pendingChat.current)} onPress={() => { input.current?.blur(); live.current?.start(); }} style={ui.send}>
+          <LiveLight energy={.42} />
+        </Tap> :
+          <Tap accessibilityRole="button" accessibilityLabel={busy ? t('Dừng chờ phản hồi') : t('Gửi tin nhắn')} disabled={!busy && ((!draft.trim() && !pendingImages.length) || restoring || decisionPending || selectingImages || liveDraining)} onPress={() => { if (busy) { void stop(); } else void send(); }} style={[ui.send, !busy && ((!draft.trim() && !pendingImages.length) || restoring || liveDraining) && ui.sendDisabled]}><SystemIcon name={busy ? 'stop' : 'arrow-up'} size={busy ? 19 : 23} color={busy || draft.trim() || pendingImages.length ? BRAND.onOrange : IOS.tertiary} /></Tap>}
       </View>
       </Animated.View>
       {liveAvailable && livePreferences ? <LiveConversation ref={live} visible={liveOpen} conversationId={conversationId} progress={liveProgress}
@@ -776,18 +786,21 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         }} /> : null}
       </View>
     </View>
-    <ChatHistoryDrawer visible={historyOpen} onClose={() => setHistoryOpen(false)} reduceMotion={reduceMotion}><View style={ui.sheetHeader}><Text style={ui.sheetTitle}>Lịch sử</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng lịch sử trò chuyện" onPress={() => setHistoryOpen(false)} style={ui.circleButton}><SystemIcon name="close" color={IOS.label} size={22} /></Pressable></View><ScrollView contentContainerStyle={ui.sheetScroll} keyboardShouldPersistTaps="handled"><Pressable accessibilityRole="button" accessibilityLabel="Cuộc trò chuyện mới" onPress={newConversation} style={[ui.primaryButton, { marginBottom: 20 }]}><SystemIcon name="add" color="#FFF" size={20} /><Text style={ui.primaryText}>Cuộc trò chuyện mới</Text></Pressable>
-      {historyLoading ? <ActivityIndicator color={BRAND.navy} /> : null}
-      {historyError ? <View style={ui.errorCard}><Text style={ui.error}>{historyError}</Text><Pressable accessibilityRole="button" onPress={() => void loadHistory()} style={ui.secondaryButton}><Text style={ui.secondaryText}>Thử lại</Text></Pressable></View> : null}
-      {!historyLoading && !historyError && !history.length ? <Text style={[ui.loadingText, { marginVertical: 30 }]}>Chưa có cuộc trò chuyện</Text> : null}
+    <ChatHistoryDrawer visible={historyOpen} onClose={() => setHistoryOpen(false)} reduceMotion={reduceMotion}>
+      <View style={ui.sheetHeader}><Text accessibilityRole="header" style={ui.sheetTitle}>{t('Lịch sử')}</Text><Tap accessibilityRole="button" accessibilityLabel={t('Đóng lịch sử trò chuyện')} onPress={() => setHistoryOpen(false)} style={ui.sheetClose}><SystemIcon name="close" color={IOS.label} size={20} /></Tap></View>
+      <ScrollView contentContainerStyle={ui.sheetScroll} keyboardShouldPersistTaps="handled">
+      <Tap accessibilityRole="button" accessibilityLabel={t('Cuộc trò chuyện mới')} onPress={newConversation} style={[ui.primaryButton, { marginBottom: 14 }]}><SystemIcon name="add" color={BRAND.onOrange} size={20} /><Text style={ui.primaryText}>{t('Cuộc trò chuyện mới')}</Text></Tap>
+      {historyLoading ? <ActivityIndicator color={BRAND.orangeInk} style={{ marginVertical: 12 }} /> : null}
+      {historyError ? <View style={ui.errorCard}><Text style={ui.error}>{tr(historyError)}</Text><Tap accessibilityRole="button" onPress={() => void loadHistory()} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Thử lại')}</Text></Tap></View> : null}
+      {!historyLoading && !historyError && !history.length ? <Text style={[ui.loadingText, { marginVertical: 30 }]}>{t('Chưa có cuộc trò chuyện')}</Text> : null}
       {history.map((item, index) => <View key={item.id}>
-        {index === 0 || Boolean(item.is_pinned) !== Boolean(history[index - 1]?.is_pinned) ? <Text style={[ui.caption, { marginTop: 12, marginBottom: 7 }]}>{item.is_pinned ? 'Đã ghim' : 'Gần đây'}</Text> : null}
+        {index === 0 || Boolean(item.is_pinned) !== Boolean(history[index - 1]?.is_pinned) ? <Text style={[ui.caption, { marginTop: 12, marginBottom: 7 }]}>{item.is_pinned ? t('Đã ghim') : t('Gần đây')}</Text> : null}
         <HistoryRow item={item} selected={item.id === conversationId} revealed={revealedHistoryId === item.id}
           disabled={restoring || historyBusy !== null} busy={historyBusy === item.id} onReveal={setRevealedHistoryId}
           onOpen={() => void loadConversation(item.id)} onPin={() => void togglePin(item)} onDelete={() => confirmDelete(item)} />
       </View>)}
     </ScrollView></ChatHistoryDrawer>
-    <OrderEditor id={orderId} initialView="tracking" onClose={() => setOrderId(null)} onUpdated={updated => { onShopChanged?.(); onToast?.('Đã cập nhật đơn #' + updated.id); }} />
+    <OrderEditor id={orderId} initialView="tracking" onClose={() => setOrderId(null)} onUpdated={updated => { onShopChanged?.(); onToast?.(t('Đã cập nhật đơn #{id}', { id: updated.id })); }} />
 
   </View>;
 });

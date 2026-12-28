@@ -1,23 +1,26 @@
-import { dockContentInset } from '../../components/layout/dockGeometry';
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Keyboard, Pressable, RefreshControl, ScrollView, ScrollViewInstance, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, AppState, FlatList, Keyboard, RefreshControl, ScrollView, ScrollViewInstance, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useBottomInset, useWideLayout } from '../../components/layout/useLayout';
+import { Tap } from '../../components/ui/Tap';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { ApiError } from '../../api/client';
 import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
 import { getOrders } from '../../api/sellerPilot';
 import { StoreOrder } from '../../api/types';
 import { useTheme } from '../../theme/ThemeProvider';
-import { count, money } from './formatters';
-import { ORDER_STATES, orderDate } from './orderPresentation';
+import { ORDER_STATES, orderState, orderTone } from './orderPresentation';
 import { OrderEditor } from './OrderEditor';
 import { OrderFeedback } from './OrderFeedback';
+
+const PAYMENT_STATES = { paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán', initiated: 'Đang xử lý', failed: 'Thất bại', cancelled: 'Đã hủy' } as const;
 
 export function OrdersPanel({ initialStatus = 'all', embedded, active = true, onChanged, revision = 0 }: {
   initialStatus?: string; embedded: boolean; active?: boolean; onStore: (path: string) => void; onChanged?: () => void; revision?: number;
 }) {
-  const { ui, IOS, BRAND, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
+  const { ui, IOS, BRAND } = useTheme();
+  const { t, tr, count, money, dateTime } = useI18n();
+  const wide = useWideLayout(), bottomInset = useBottomInset();
   const [query, setQuery] = useState(''), [status, setStatus] = useState(initialStatus);
   const [items, setItems] = useState<StoreOrder[]>([]), [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false), [loadingMore, setLoadingMore] = useState(false);
@@ -86,45 +89,64 @@ export function OrdersPanel({ initialStatus = 'all', embedded, active = true, on
     filters.current?.scrollTo({ x: Math.max(0, (chipPositions.current[next] || 0) - 22), animated: true });
   };
   const renderOrder = ({ item }: { item: StoreOrder }) => {
-    const state = ORDER_STATES.find(entry => entry.key === item.status);
-    const color = state ? isDark ? state.darkColor : state.color : IOS.secondary;
+    const state = orderState(item.status), tone = orderTone(item.status, IOS);
     const first = item.items?.[0], open = expanded === item.id;
-    return <View style={ui.orderCard} testID={'order-card-' + item.id}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Chi tiết đơn #' + item.id} accessibilityState={{ expanded: open }} onPress={() => { Keyboard.dismiss(); setExpanded(open ? null : item.id); }} style={({ pressed }) => [ui.orderSummary, pressed && { opacity: .7 }]}>
-        <View style={[ui.between, { flexWrap: 'wrap' }]}><Text style={ui.listTitle}>Đơn #{item.id}</Text><View style={[ui.orderStatus, { backgroundColor: color + '14' }]}><View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color }} /><Text style={{ fontSize: 12, fontWeight: '600', color }}>{state?.label || item.status}</Text></View></View>
-        <View style={ui.row}>
-          <ProductThumbnail uri={first?.image_url} size={48} radius={12} label={first?.name ? 'Ảnh ' + first.name : 'Ảnh sản phẩm trong đơn'} />
-          <View style={ui.grow}><Text numberOfLines={1} style={ui.productName}>{item.customer_name || 'Khách hàng'}</Text><Text numberOfLines={1} style={ui.productMeta}>{first?.name || 'Đơn hàng tại shop'}</Text><Text style={[ui.productMeta, { marginTop: 3 }]}>{orderDate(item.created_at)}</Text></View>
+    const closed = ['delivered', 'cancelled', 'returned'].includes(item.status);
+    const line = (label: string, value: string) => <View style={ui.detailLine}><Text style={ui.caption}>{label}</Text><Text style={[ui.productName, { fontSize: 15 }]}>{value}</Text></View>;
+    return <View style={[ui.listCard, wide && s.column]} testID={'order-card-' + item.id}>
+      <Tap accessibilityRole="button" accessibilityLabel={t('Chi tiết đơn #{id}', { id: item.id })} accessibilityState={{ expanded: open }} onPress={() => { Keyboard.dismiss(); setExpanded(open ? null : item.id); }} style={{ gap: 14 }}>
+        <View style={[ui.between, { flexWrap: 'wrap' }]}><Text style={ui.listTitle}>{t('Đơn #{id}', { id: item.id })}</Text><View style={[ui.orderStatus, { backgroundColor: tone.soft }]}><Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: tone.color }}>{state ? t(state.label) : item.status}</Text></View></View>
+        <View style={[ui.row, { gap: 14 }]}>
+          <ProductThumbnail uri={first?.image_url} size={56} radius={16} label={first?.name ? t('Ảnh {name}', { name: first.name }) : t('Ảnh sản phẩm trong đơn')} />
+          <View style={ui.grow}><Text numberOfLines={1} style={ui.productName}>{item.customer_name || t('Khách hàng')}</Text><Text numberOfLines={1} style={ui.productMeta}>{first?.name || t('Đơn hàng tại shop')}</Text><Text style={ui.productMeta}>{dateTime(item.created_at)}</Text></View>
         </View>
-        <View style={ui.between}><Text style={ui.caption}>{count(item.quantity || 0)} sản phẩm</Text><View style={[ui.row, { gap: 8 }]}><Text style={ui.orderAmount}>{money(item.total_vnd)}</Text><Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={15} color={IOS.secondary} /></View></View>
-      </Pressable>
-      {open ? <View style={ui.orderDetail}>
-        {(item.items || []).map(line => <View key={line.id} style={{ gap: 4, marginBottom: 14 }}><Text style={ui.productName}>{line.name || 'Sản phẩm không còn trong danh mục'}</Text>{line.variant_title ? <Text style={ui.caption}>{line.variant_title}</Text> : null}<View style={ui.between}><Text style={[ui.caption, ui.grow]} selectable>{line.sku || '—'}</Text><Text style={ui.caption}>{line.quantity} × {money(line.price_vnd)}</Text></View></View>)}
-        {!item.items?.length ? <Text style={[ui.caption, { marginBottom: 12 }]}>Chưa có chi tiết sản phẩm.</Text> : null}
-        {item.shipping_fee !== null ? <View style={ui.detailLine}><Text style={ui.caption}>Phí vận chuyển</Text><Text style={ui.productName}>{money(item.shipping_fee)}</Text></View> : null}
-        {Boolean(item.discount_amount) ? <View style={ui.detailLine}><Text style={ui.caption}>Giảm giá</Text><Text style={ui.productName}>−{money(item.discount_amount!)}</Text></View> : null}
-        {item.payment_method ? <View style={ui.detailLine}><Text style={ui.caption}>Thanh toán</Text><Text style={ui.productName}>{item.payment_method === 'COD' ? 'Khi nhận hàng' : item.payment_method}</Text></View> : null}
-        {item.payment_status ? <View style={ui.detailLine}><Text style={ui.caption}>Trạng thái thanh toán</Text><Text style={ui.productName}>{{ paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán', initiated: 'Đang xử lý', failed: 'Thất bại', cancelled: 'Đã hủy' }[item.payment_status] || item.payment_status}</Text></View> : null}
-
+        <View style={ui.between}><Text style={[ui.caption, { flexShrink: 1 }]}>{t('{count} sản phẩm', { count: count(item.quantity || 0) })}</Text><View style={[ui.row, { gap: 8, flexShrink: 0 }]}><Text style={ui.orderAmount}>{money(item.total_vnd)}</Text><Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={IOS.secondary} /></View></View>
+      </Tap>
+      {open ? <View style={{ gap: 10, padding: 14, borderRadius: 18, backgroundColor: IOS.raised }}>
+        {(item.items || []).map(entry => <View key={entry.id} style={{ gap: 2, marginBottom: 6 }}><Text style={[ui.productName, { fontSize: 15 }]}>{entry.name || t('Sản phẩm không còn trong danh mục')}</Text>{entry.variant_title ? <Text style={ui.caption}>{entry.variant_title}</Text> : null}<View style={ui.between}><Text style={[ui.caption, ui.grow]} selectable>{entry.sku || '—'}</Text><Text style={ui.caption}>{entry.quantity} × {money(entry.price_vnd)}</Text></View></View>)}
+        {!item.items?.length ? <Text style={ui.caption}>{t('Chưa có chi tiết sản phẩm.')}</Text> : null}
+        {item.shipping_fee !== null ? line(t('Phí vận chuyển'), money(item.shipping_fee)) : null}
+        {item.discount_amount ? line(t('Giảm giá'), '−' + money(item.discount_amount)) : null}
+        {item.payment_method ? line(t('Thanh toán'), item.payment_method === 'COD' ? t('Khi nhận hàng') : item.payment_method) : null}
+        {item.payment_status ? line(t('Trạng thái thanh toán'), item.payment_status in PAYMENT_STATES ? t(PAYMENT_STATES[item.payment_status as keyof typeof PAYMENT_STATES]) : item.payment_status) : null}
       </View> : null}
-      <View style={{ flexDirection: 'row', gap: 9, padding: 13, borderTopWidth: 1, borderColor: IOS.separator }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={'Theo dõi đơn #' + item.id} onPress={() => openDetail(item.id, 'tracking')} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8, paddingVertical: 10 }]}><Ionicons name="navigate-outline" size={17} color={BRAND.orangeInk} /><Text style={[ui.secondaryText, { fontSize: 13 }]}>Theo dõi</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={'Quản lý đơn #' + item.id} onPress={() => openDetail(item.id, 'edit')} style={[ui.primaryButton, { flex: 1.2, minHeight: 44, paddingHorizontal: 8, paddingVertical: 10, backgroundColor: BRAND.orangeInk }]}><Text style={[ui.primaryText, { fontSize: 13 }]}>{['delivered', 'cancelled', 'returned'].includes(item.status) ? 'Thông tin đơn' : 'Xử lý đơn'}</Text></Pressable>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Tap accessibilityRole="button" accessibilityLabel={t('Theo dõi đơn #{id}', { id: item.id })} onPress={() => openDetail(item.id, 'tracking')} style={[ui.secondaryButton, { flex: 1, paddingHorizontal: 8 }]}><Text style={ui.secondaryText}>{t('Theo dõi')}</Text></Tap>
+        <Tap accessibilityRole="button" accessibilityLabel={t('Quản lý đơn #{id}', { id: item.id })} onPress={() => openDetail(item.id, 'edit')} style={[closed ? ui.secondaryButton : ui.primaryButton, { flex: 1.2, minHeight: 48, paddingHorizontal: 8 }]}><Text style={[closed ? ui.secondaryText : ui.primaryText, { fontSize: 15 }]}>{closed ? t('Thông tin đơn') : t('Xử lý đơn')}</Text></Tap>
       </View>
     </View>;
   };
+  const allCount = statusCounts && Object.values(statusCounts).reduce((sum, value) => sum + value, 0);
+  const content = wide && { width: '100%' as const, maxWidth: 1180, paddingHorizontal: 32, alignSelf: 'center' as const };
   return <View style={{ flex: 1, minHeight: 0 }}>
-    <View style={[ui.search, { marginBottom: 8, flexShrink: 0 }]}><Ionicons name="search" size={19} color={IOS.secondary} /><TextInput accessibilityLabel="Tìm đơn hàng" style={ui.searchInput} value={query} onChangeText={setQuery} placeholder="Mã đơn hoặc tên người mua" placeholderTextColor={IOS.secondary} autoCorrect={false} maxLength={200} returnKeyType="search" onSubmitEditing={Keyboard.dismiss} />{query ? <Pressable accessibilityRole="button" accessibilityLabel="Xóa tìm kiếm đơn hàng" onPress={() => setQuery('')} style={{ minWidth: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="close-circle" size={19} color={IOS.secondary} /></Pressable> : null}</View>
-    <View testID="order-filters" style={{ flexShrink: 0, minHeight: 62, paddingBottom: 10 }}><ScrollView ref={filters} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 22, paddingVertical: 4, gap: 8, alignItems: 'center' }} style={{ flexGrow: 0, flexShrink: 0 }}>
-      {[{ key: 'all', label: 'Tất cả' }, ...ORDER_STATES].map(state => <Pressable key={state.key} accessibilityRole="button" accessibilityLabel={state.label} accessibilityState={{ selected: status === state.key }} onLayout={e => { chipPositions.current[state.key] = e.nativeEvent.layout.x; }} onPress={() => chooseStatus(state.key)} style={[ui.orderChip, state.key === status && { backgroundColor: BRAND.orangeSoft, borderColor: BRAND.orange }]}><Text style={[ui.orderChipText, state.key === status && { color: BRAND.orangeInk }]}>{state.label}{statusCounts ? '  ' + count(state.key === 'all' ? Object.values(statusCounts).reduce((sum, value) => sum + value, 0) : statusCounts[state.key] || 0) : ''}</Text></Pressable>)}
-    </ScrollView></View>
-    <FlatList onScroll={event => { scrollPosition.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={64} ref={list} testID="orders-list" data={items} keyExtractor={item => String(item.id)} renderItem={renderOrder} extraData={expanded} style={{ flex: 1 }} contentContainerStyle={[ui.sheetScroll, { paddingBottom: embedded ? dockContentInset(insets.bottom) : 24 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" initialNumToRender={8} maxToRenderPerBatch={6} windowSize={7}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(0, true)} tintColor={BRAND.navy} />}
-      ListHeaderComponent={<Text style={[ui.caption, { marginBottom: 12 }]}>{total === null ? 'Đang tải đơn hàng…' : count(total) + ' đơn hàng'}</Text>}
-      ListEmptyComponent={!loading && !error ? <View style={ui.center}><Ionicons name="receipt-outline" size={36} color={IOS.tertiary} /><Text style={ui.loadingText}>Không tìm thấy đơn hàng</Text></View> : undefined}
-      ListFooterComponent={<>{error ? <View style={ui.errorCard}><Text style={ui.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load(failedOffset.current)} style={ui.secondaryButton}><Text style={ui.secondaryText}>Thử lại</Text></Pressable></View> : null}{loading && !items.length || loadingMore ? <ActivityIndicator color={BRAND.navy} style={{ margin: 24 }} /> : !error && total !== null && items.length < total ? <Pressable accessibilityRole="button" onPress={() => void load(items.length)} style={ui.secondaryButton}><Text style={ui.secondaryText}>Xem thêm đơn hàng</Text></Pressable> : null}</>}
+    <View style={content}>
+      <View style={[ui.search, { marginBottom: 10, flexShrink: 0 }, wide && { marginHorizontal: 0 }]}><Ionicons name="search" size={19} color={IOS.secondary} /><TextInput accessibilityLabel={t('Tìm đơn hàng')} style={ui.searchInput} value={query} onChangeText={setQuery} placeholder={t('Mã đơn hoặc tên người mua')} placeholderTextColor={IOS.secondary} autoCorrect={false} maxLength={200} returnKeyType="search" onSubmitEditing={Keyboard.dismiss} />{query ? <Tap accessibilityRole="button" accessibilityLabel={t('Xóa tìm kiếm đơn hàng')} onPress={() => setQuery('')} style={ui.circleButton}><Ionicons name="close-circle" size={20} color={IOS.tertiary} /></Tap> : null}</View>
+      <View testID="order-filters" style={{ flexShrink: 0, paddingBottom: 10 }}><ScrollView ref={filters} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: wide ? 0 : 20, gap: 8, alignItems: 'center' }} style={{ flexGrow: 0, flexShrink: 0 }}>
+        {([{ key: 'all', label: 'Tất cả' }, ...ORDER_STATES] as const).map(state => {
+          const selected = state.key === status;
+          return <Tap key={state.key} accessibilityRole="button" accessibilityLabel={t(state.label)} accessibilityState={{ selected }} onLayout={e => { chipPositions.current[state.key] = e.nativeEvent.layout.x; }} onPress={() => chooseStatus(state.key)} style={[ui.orderChip, selected && ui.orderChipSelected]}>
+            <Text style={[ui.orderChipText, selected && ui.orderChipTextSelected]}>{t(state.label)}{statusCounts ? <Text style={{ fontWeight: '400', color: selected ? IOS.tertiary : IOS.secondary }}>{'  ' + count(state.key === 'all' ? allCount || 0 : statusCounts[state.key] || 0)}</Text> : null}</Text></Tap>;
+        })}
+      </ScrollView></View>
+    </View>
+    <FlatList onScroll={event => { scrollPosition.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={64} ref={list} testID="orders-list" key={wide ? 'grid' : 'list'} numColumns={wide ? 2 : 1} columnWrapperStyle={wide ? s.columns : undefined} data={items} keyExtractor={item => String(item.id)} renderItem={renderOrder} extraData={[expanded, t]} style={{ flex: 1 }} contentContainerStyle={[ui.sheetScroll, content, { paddingBottom: embedded ? bottomInset : 24 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" initialNumToRender={8} maxToRenderPerBatch={6} windowSize={7}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(0, true)} tintColor={BRAND.orangeInk} />}
+      ListHeaderComponent={<Text style={[ui.caption, { marginBottom: 10, marginLeft: 6 }]}>{total === null ? t('Đang tải đơn hàng…') : t('{count} đơn hàng', { count: count(total) })}</Text>}
+      ListEmptyComponent={!loading && !error ? <View style={ui.center}><Ionicons name="receipt-outline" size={36} color={IOS.tertiary} /><Text style={ui.loadingText}>{t('Không tìm thấy đơn hàng')}</Text></View> : undefined}
+      ListFooterComponent={<>{error ? <View style={ui.errorCard}><Text style={ui.error}>{tr(error)}</Text><Tap accessibilityRole="button" onPress={() => void load(failedOffset.current)} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Thử lại')}</Text></Tap></View> : null}{loading && !items.length || loadingMore ? <ActivityIndicator color={BRAND.orangeInk} style={{ margin: 24 }} /> : !error && total !== null && items.length < total ? <Tap accessibilityRole="button" onPress={() => void load(items.length)} style={ui.secondaryButton}><Text style={ui.secondaryText}>{t('Xem thêm đơn hàng')}</Text></Tap> : null}</>}
     />
-    <OrderFeedback message={feedback} bottom={embedded ? dockContentInset(insets.bottom) : 12} />
-    <OrderEditor id={editingId} initialView={detailView} onClose={() => setEditingId(null)} onUpdated={updated => { setItems(previous => previous.flatMap(item => item.id !== updated.id ? [item] : status !== 'all' && updated.status !== status ? [] : [{ ...item, status: updated.status, customer_name: updated.shipping_name || item.customer_name, payment_status: updated.payment_status }])); loadedAt.current = 0; void load(0); onChanged?.(); showFeedback('Đơn #' + updated.id + ' · ' + (ORDER_STATES.find(item => item.key === updated.status)?.label || 'Đã lưu')); }} />
+    <OrderFeedback message={feedback} bottom={embedded ? bottomInset : 12} />
+    <OrderEditor id={editingId} initialView={detailView} onClose={() => setEditingId(null)} onUpdated={updated => {
+      setItems(previous => previous.flatMap(item => item.id !== updated.id ? [item] : status !== 'all' && updated.status !== status ? [] : [{ ...item, status: updated.status, customer_name: updated.shipping_name || item.customer_name, payment_status: updated.payment_status }]));
+      loadedAt.current = 0; void load(0); onChanged?.();
+      const state = orderState(updated.status);
+      showFeedback(t('Đơn #{id}', { id: updated.id }) + ' · ' + (state ? t(state.label) : t('Đã lưu')));
+    }} />
   </View>;
 }
+
+const s = StyleSheet.create({
+  columns: { gap: 14, alignItems: 'flex-start' },
+  // An odd last card keeps the width of one column.
+  column: { flexGrow: 0, flexShrink: 1, flexBasis: '50%' },
+});

@@ -54,6 +54,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+
+    # Registered first, so it runs inside CORS: a browser can then read the
+    # error instead of reporting that the server is unreachable.
+    @app.middleware('http')
+    async def readable_errors(request, call_next):
+        try:
+            return await call_next(request)
+        except Exception as error:
+            return await unexpected_error(request, error)
+
     if settings.enable_strict_security:
         app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
@@ -84,9 +94,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(Exception)
     async def unexpected_error(_request: Request, error: Exception) -> JSONResponse:
         logger.error("Unhandled API exception: %s", type(error).__name__)
-        return JSONResponse(status_code=500, content={
-            "detail": "Internal server error", "code": "internal_error",
-        })
+        return JSONResponse(status_code=500, content={"detail": {
+            "code": "internal_error", "message": "Hệ thống vừa gặp lỗi. Bạn thử lại sau một chút nhé.",
+        }})
 
     return app
 

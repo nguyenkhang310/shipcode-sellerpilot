@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.models.chat_request import ChatRequestRecord
 from app.schemas.chat import ChatResponse
 from app.services.chat_dispatch import dispatch_chat
+from app.services.chat_language import answer_in_language
 from app.services.conversation_state import ensure_conversation_open
 from app.ai.text import assistant_text
 
@@ -127,7 +128,8 @@ class ChatRequestManager:
                             generation_scope = getattr(provider, 'generation_scope', None)
                             if callable(generation_scope):
                                 await scope.enter_async_context(generation_scope())
-                            result = await dispatch_chat(payload, session, shop, provider, self.settings)
+                            result = await answer_in_language(payload, session, shop, provider,
+                                lambda request: dispatch_chat(request, session, shop, provider, self.settings))
                         from app.services.advisor import flush_memory_writes
                         flush_memory_writes(session)
                         row = session.get(ChatRequestRecord, key)

@@ -73,6 +73,11 @@ class ModelCommand(BaseModel):
     days: int | None = Field(default=None, ge=1, le=30)
 
 
+class Translation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    text: str = Field(min_length=1, max_length=16_000)
+
+
 class ProviderHealth(BaseModel):
     availability: Literal["available", "unavailable"]
     model_available: bool = False

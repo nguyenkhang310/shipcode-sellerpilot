@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const ts=require('typescript');
+const {languages}=require('./i18n-fixture.cjs');
 const filename=path.resolve(__dirname,'../src/features/assistant/chatMessages.ts');
 const code=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const loaded={exports:{}};
@@ -12,7 +13,7 @@ const timelineCode=ts.transpileModule(fs.readFileSync(path.join(path.dirname(fil
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 vm.runInNewContext('(function(exports){'+timelineCode+'\n})',{})(timeline);
 vm.runInNewContext('(function(require,module,exports){'+code+'\n})',{})(name=>name==='./live/timeline'
-  ? timeline : {productDraftImageUrl:url=>'http://api'+url},loaded,loaded.exports);
+  ? timeline : name==='../../i18n/languages' ? languages : {productDraftImageUrl:url=>'http://api'+url},loaded,loaded.exports);
 const {restoreMessages,latestProductCards}=loaded.exports;
 const {assistantText,assistantMessage,assistantContent,chatTimeline}=loaded.exports;
 

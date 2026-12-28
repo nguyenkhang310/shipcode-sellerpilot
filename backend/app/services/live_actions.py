@@ -22,7 +22,9 @@ from app.services.advisor import forget_memory, is_forget_request
 from app.services.auth import verify_seller
 from app.services.conversation_state import ensure_conversation_open
 from app.services.conversations import recent_runs
-from app.services.live_language import copy_choice, listing_opening, spoken_listing_name
+from app.services.live_language import (
+    APPROVALS, REJECTIONS, copy_choice, listing_opening, say, spoken_listing_name, spoken_words,
+)
 from app.services.live_shop import strategy_summary
 from app.services.product_archive_chat import archive_target_reply
 from app.services.product_drafts import (
@@ -55,8 +57,8 @@ class LiveActions:
         self.manager = self.state.chat_requests
         self.pending: Review | None = None
 
-    def say(self, vi, en):
-        return en if self.history.language == 'en' else vi
+    def say(self, vi, en, zh):
+        return say(self.history.language, vi, en, zh)
 
     def authenticate(self, session):
         verify_seller(self.shop, session, self.history.token)
@@ -82,13 +84,15 @@ class LiveActions:
     async def set_draft(self, draft, *, offer_copy=False):
         if not draft or self.pending and self.pending.kind in ('publish', 'cancel_draft'):
             self.pending = None
-        await self.socket.send_json({'type': 'draft', 'draft': jsonable_encoder(draft)})
+        await self.socket.send_json({'type': 'draft', 'draft': jsonable_encoder(draft), 'language': self.history.language})
         if draft and draft['status'] == 'ready' and not offer_copy:
             self.pending = Review('publish', draft,
                 self.say(f"Mình chuẩn bị đăng {draft['name']}, giá {draft['price_vnd']} đồng, "
                          f"tồn kho {draft['stock']}, có {draft['image_count']} ảnh. Bạn nói «xác nhận đăng» để mình đăng ngay.",
                          f"Ready to list {draft['name']} at {draft['price_vnd']} VND, with {draft['stock']} in stock and "
-                         f"{draft['image_count']} photos. Say “confirm publish” to list it."))
+                         f"{draft['image_count']} photos. Say “confirm publish” to list it.",
+                         f"准备发布{draft['name']}，价格{draft['price_vnd']}越南盾，库存{draft['stock']}件，有{draft['image_count']}张照片。"
+                         "请说“确认发布”，我就上架。"))
         return self.pending.message if self.pending and self.pending.kind == 'publish' else None
 
     async def clear_review(self):
@@ -108,7 +112,8 @@ class LiveActions:
             self.history.copy_choice_touched = True
             self.history.listing_reply = {'accepted': True, 'answer': self.say(
                 'Được. Bạn muốn đăng món gì? Bạn có thể nói tên sản phẩm hoặc gửi ảnh nhé.',
-                'Sure. What would you like to list? You can tell me the product name or send a photo.')}
+                'Sure. What would you like to list? You can tell me the product name or send a photo.',
+                '好的。你想发布什么商品？可以说商品名称，也可以发一张照片。')}
             return self.history.listing_reply
         if self.history.draft_copy_offer and listing_copy_choice(speech) is not None:
             self.history.listing_reply = await self.ask_chat(speech)
@@ -138,7 +143,8 @@ class LiveActions:
                 self.history.copy_choice_touched = True
                 self.history.listing_reply = {'accepted': True, 'answer': self.say(
                     'Bạn cho mình biết món cần đăng hoặc thêm một ảnh nhé, mình sẽ tự gợi ý nội dung.',
-                    'Tell me what you’re selling or add a photo, and I’ll suggest the listing copy.')}
+                    'Tell me what you’re selling or add a photo, and I’ll suggest the listing copy.',
+                    '告诉我要卖什么，或者加一张照片，我来帮你写标题和描述。')}
                 return self.history.listing_reply
             self.history.expecting_title = False
             self.history.copy_choice_touched = True
@@ -210,11 +216,14 @@ class LiveActions:
     async def ask_chat(self, message):
         if self.history.delegated:
             return {'accepted': False, 'message': self.say('Mình đã xử lý yêu cầu này. Dùng kết quả của công cụ trước.',
-                                                           'Use the previous result for this turn.')}
+                                                           'Use the previous result for this turn.',
+                                                           '这一轮已经处理过了，请先用上一个结果。')}
         if is_forget_request(message):
             await self.clear_review()
             self.pending = Review('memory', {'id': 0},
-                'Bạn muốn xóa những điều mình ghi nhớ về shop. Nói «xác nhận xóa ghi nhớ» để thực hiện.')
+                self.say('Bạn muốn xóa những điều mình ghi nhớ về shop. Nói «xác nhận xóa ghi nhớ» để thực hiện.',
+                         'You want me to clear what I remember about your shop. Say “confirm memory reset” to do it.',
+                         '你想清除我记住的店铺信息。请说“确认清除记忆”。'))
             return {'accepted': True, 'review': self.pending.message}
         with self.state.session_factory() as session:
             self.authenticate(session)
@@ -239,27 +248,41 @@ class LiveActions:
         self.history.draft_copy_offer = bool(draft and data['facts'].get('copy_offer'))
         review_message = await self.set_draft(draft, offer_copy=self.history.draft_copy_offer) if draft else None
         if draft and (cancel_draft_words(message) or cancel_draft_words(self.history.user)):
-            self.pending = Review('cancel_draft', draft, f"Bạn muốn hủy bản nháp {draft['name'] or 'sản phẩm này'}. Nói «xác nhận hủy bản nháp» để tiếp tục.")
+            self.pending = Review('cancel_draft', draft, self.say(
+                f"Bạn muốn hủy bản nháp {draft['name'] or 'sản phẩm này'}. Nói «xác nhận hủy bản nháp» để tiếp tục.",
+                f"You want to cancel the draft for {draft['name'] or 'this product'}. Say “confirm draft cancellation”.",
+                f"你想取消{draft['name'] or '这个商品'}的草稿。请说“确认取消草稿”。"))
             review_message = self.pending.message
         if (price := data.get('proposal')) and price['status'] == 'pending':
-            self.pending = Review('price', price,
+            self.pending = Review('price', price, self.say(
                 f"Đổi giá {price['product_name']}, mã {price['sku']}, từ {price['old_price_vnd']} thành {price['new_price_vnd']} đồng. "
-                "Bạn nói «xác nhận cập nhật sản phẩm» để lưu.")
+                "Bạn nói «xác nhận cập nhật sản phẩm» để lưu.",
+                f"Change the price of {price['product_name']}, SKU {price['sku']}, from {price['old_price_vnd']} to "
+                f"{price['new_price_vnd']} VND. Say “confirm product update” to save it.",
+                f"把{price['product_name']}（SKU {price['sku']}）的价格从{price['old_price_vnd']}改为{price['new_price_vnd']}越南盾。"
+                "请说“确认更新商品”来保存。"))
             review_message = self.pending.message
         if (edit := data.get('product_edit_proposal')) and edit['status'] == 'pending':
             if edit['action'] == 'archive':
                 self.pending = Review('archive', edit, self.say(
                     f"Bạn muốn xóa {edit['product_name']} khỏi gian hàng. Các đơn cũ vẫn được giữ. Bạn nói «xác nhận xóa sản phẩm» nhé.",
-                    f"You asked to remove {edit['product_name']} from your shop. Past orders will be kept. Say “confirm product removal”."))
+                    f"You asked to remove {edit['product_name']} from your shop. Past orders will be kept. Say “confirm product removal”.",
+                    f"你想把{edit['product_name']}从店铺下架，过去的订单会保留。请说“确认删除商品”。"))
             else:
-                fields = {'name': 'tên', 'description': 'mô tả', 'price_vnd': 'giá', 'stock': 'tồn kho'}
-                changes = '; '.join(f"{fields[item['field']]} từ {item['before']} thành {item['after']}" for item in edit['changes'])
-                self.pending = Review('edit', edit, f"Sửa {edit['product_name']}, mã {edit['sku']}. {changes}. "
-                                      "Bạn nói «xác nhận cập nhật sản phẩm» để lưu.")
+                fields = self.say({'name': 'tên', 'description': 'mô tả', 'price_vnd': 'giá', 'stock': 'tồn kho'},
+                                  {'name': 'name', 'description': 'description', 'price_vnd': 'price', 'stock': 'stock'},
+                                  {'name': '名称', 'description': '描述', 'price_vnd': '价格', 'stock': '库存'})
+                pattern = self.say('{} từ {} thành {}', '{} from {} to {}', '{}从{}改为{}')
+                changes = '; '.join(pattern.format(fields[item['field']], item['before'], item['after']) for item in edit['changes'])
+                self.pending = Review('edit', edit, self.say(
+                    f"Sửa {edit['product_name']}, mã {edit['sku']}. {changes}. Bạn nói «xác nhận cập nhật sản phẩm» để lưu.",
+                    f"Edit {edit['product_name']}, SKU {edit['sku']}: {changes}. Say “confirm product update” to save it.",
+                    f"修改{edit['product_name']}（SKU {edit['sku']}）：{changes}。请说“确认更新商品”来保存。"))
             review_message = self.pending.message
         if review_message:
             if self.pending and self.pending.kind == 'archive':
-                await self.socket.send_json({'type': 'archive_review', 'name': self.pending.value['product_name']})
+                await self.socket.send_json({'type': 'archive_review', 'name': self.pending.value['product_name'],
+                                             'language': self.history.language})
             return {'accepted': True, 'review': review_message}
         instruction = (' Hướng dẫn bạn bấm nút Thêm ảnh trong Live. Ảnh được lưu ngay sau khi chọn.'
                        if draft and 'image' in draft['missing_fields'] else '')
@@ -277,7 +300,8 @@ class LiveActions:
         return review or self.say(f"Mình đã lưu {draft['image_count']} ảnh trong bản nháp. "
                                   f"Phần còn thiếu: {labels}. Chỉ hỏi dữ kiện cần thiết tiếp theo.",
                                   f"I saved {draft['image_count']} photos in the draft. "
-                                  f"Ask for the next missing field in English. Missing fields: {labels}."), photos
+                                  f"Ask for the next missing field in English. Missing fields: {labels}.",
+                                  f"草稿里已保存{draft['image_count']}张照片。请用中文询问下一项缺少的信息。还缺：{labels}。"), photos
 
     def gallery(self, draft_id, run_id):
         with self.state.session_factory() as session:
@@ -309,13 +333,25 @@ class LiveActions:
         if 'status' in changes and changes['status'] not in detail['allowed_statuses']:
             raise ValueError('Đơn này chưa thể chuyển sang trạng thái yêu cầu.')
         payload = OrderUpdate(**changes, request_id=uuid4(), expected_version=detail['version'])
-        fields = {'shipping_name': 'người nhận', 'shipping_phone': 'số điện thoại', 'shipping_address': 'địa chỉ',
-                  'shipping_carrier': 'đơn vị vận chuyển', 'tracking_number': 'mã vận đơn', 'note': 'ghi chú', 'status': 'trạng thái'}
-        statuses = {'paid': 'chờ lấy hàng', 'shipped': 'đang giao', 'delivered': 'đã giao', 'cancelled': 'đã hủy'}
-        summary = '; '.join(f"{fields[key]} thành {statuses.get(value, value) or 'để trống'}" for key, value in changes.items())
+        fields = self.say(
+            {'shipping_name': 'người nhận', 'shipping_phone': 'số điện thoại', 'shipping_address': 'địa chỉ',
+             'shipping_carrier': 'đơn vị vận chuyển', 'tracking_number': 'mã vận đơn', 'note': 'ghi chú', 'status': 'trạng thái'},
+            {'shipping_name': 'recipient', 'shipping_phone': 'phone number', 'shipping_address': 'address',
+             'shipping_carrier': 'carrier', 'tracking_number': 'tracking number', 'note': 'note', 'status': 'status'},
+            {'shipping_name': '收件人', 'shipping_phone': '电话', 'shipping_address': '地址',
+             'shipping_carrier': '快递公司', 'tracking_number': '快递单号', 'note': '备注', 'status': '状态'})
+        statuses = self.say(
+            {'paid': 'chờ lấy hàng', 'shipped': 'đang giao', 'delivered': 'đã giao', 'cancelled': 'đã hủy'},
+            {'paid': 'awaiting pickup', 'shipped': 'in transit', 'delivered': 'delivered', 'cancelled': 'cancelled'},
+            {'paid': '待取货', 'shipped': '运输中', 'delivered': '已送达', 'cancelled': '已取消'})
+        pattern, empty = self.say(('{} thành {}', 'để trống'), ('{} to {}', 'blank'), ('{}改为{}', '空'))
+        summary = '; '.join(pattern.format(fields[key], (statuses.get(value, value) if key == 'status' else value) or empty)
+                            for key, value in changes.items())
         await self.clear_review()
-        self.pending = Review('order', {'id': order_id},
-                              f"Cập nhật đơn {order_id}, {summary}. Bạn nói «xác nhận cập nhật đơn» để lưu.", payload)
+        self.pending = Review('order', {'id': order_id}, self.say(
+            f"Cập nhật đơn {order_id}, {summary}. Bạn nói «xác nhận cập nhật đơn» để lưu.",
+            f"Update order {order_id}: {summary}. Say “confirm order update” to save it.",
+            f"更新订单{order_id}：{summary}。请说“确认更新订单”来保存。"), payload)
         return {'accepted': True, 'review': self.pending.message}
 
     def order(self, order_id):
@@ -328,37 +364,16 @@ class LiveActions:
         if not pending or not pending.armed or not finished or self.history.unclear:
             return None
         words = spoken_words(speech)
-        reject = words in {'huy yeu cau', 'khong dong y', 'dung cap nhat', 'chua dang', 'dung dang',
-                           'khong xoa', 'dung xoa', 'chua xoa'}
-        phrases = {
-            'publish': {'xac nhan dang', 'xac nhan dang san pham', 'dang di', 'dang luon', 'dong y dang', 'dang san pham di'},
-            'cancel_draft': {'xac nhan huy ban nhap'},
-            'price': {'xac nhan cap nhat san pham', 'xac nhan doi gia', 'dong y doi gia'},
-            'edit': {'xac nhan cap nhat san pham', 'dong y cap nhat san pham'},
-            'archive': {'xac nhan xoa san pham', 'xac nhan go khoi gian hang'},
-            'order': {'xac nhan cap nhat don', 'xac nhan cap nhat don hang'},
-            'memory': {'xac nhan xoa ghi nho'},
-        }
-        if self.history.language == 'en':
-            reject = words in {'cancel request', 'do not publish', 'do not update', 'do not remove', 'stop this change'}
-            phrases = {
-                'publish': {'confirm publish', 'publish it', 'confirm listing', 'confirm publishing'},
-                'cancel_draft': {'confirm draft cancellation', 'confirm cancel draft'},
-                'price': {'confirm product update', 'confirm price update'},
-                'edit': {'confirm product update'},
-                'archive': {'confirm product removal', 'confirm product deletion'},
-                'order': {'confirm order update'},
-                'memory': {'confirm memory reset'},
-            }
-        if reject or words in phrases[pending.kind]:
-            return pending, reject
-        return None
+        reject = words in REJECTIONS
+        return (pending, reject) if reject or words in APPROVALS[pending.kind] else None
 
     async def decide(self, speech, *, finished):
         decision = self.decision_for(speech, finished=finished)
         if not decision:
             return {'accepted': False, 'message': self.pending.message if self.pending else
-                    'Mình cần đọc lại yêu cầu trước và nghe bạn xác nhận ở lượt tiếp theo.'}
+                    self.say('Mình cần đọc lại yêu cầu trước và nghe bạn xác nhận ở lượt tiếp theo.',
+                             'I need to read the change back first, then hear you confirm it.',
+                             '我需要先复述一遍，再听你确认。')}
         pending, reject = decision
         self.pending = None
         try:
@@ -369,7 +384,10 @@ class LiveActions:
                 ProposalNotFoundError, OrderConflictError, ShopItemNotFoundError):
             if pending.kind == 'archive':
                 await self.socket.send_json({'type': 'archive_review', 'name': ''})
-            return {'accepted': False, 'message': 'Thông tin vừa thay đổi hoặc thao tác không còn hợp lệ. Mình cần đọc lại trước khi bạn xác nhận.'}
+            return {'accepted': False, 'message': self.say(
+                'Thông tin vừa thay đổi hoặc thao tác không còn hợp lệ. Mình cần đọc lại trước khi bạn xác nhận.',
+                'Something changed, so that action is no longer valid. I need to read it back before you confirm.',
+                '信息刚刚有变化，这个操作已经失效。我需要重新复述后你再确认。')}
         self.history.decision = (pending.kind, pending.value['id'], message)
         await self.socket.send_json({'type': 'action_done', 'changed': changed, 'message': message,
                                      'draft': jsonable_encoder(result) if pending.kind in ('publish', 'cancel_draft') else None})
@@ -385,24 +403,26 @@ class LiveActions:
                 if draft.conversation_id != self.history.conversation_id or draft_to_dict(draft) != data:
                     raise ProductDraftConflictError('Bản nháp đã thay đổi.')
                 if reject:
-                    return data, self.say('Mình giữ nguyên bản nháp để bạn làm tiếp khi cần.', 'I kept the draft for later.'), False
+                    return data, self.say('Mình giữ nguyên bản nháp để bạn làm tiếp khi cần.', 'I kept the draft for later.',
+                                          '草稿已保留，需要时可以继续。'), False
                 if kind == 'cancel_draft':
                     result = cancel_product_draft(session, self.shop, identifier, self.state.settings.shop_product_upload_dir)
-                    return draft_to_dict(result), self.say('Mình đã hủy bản nháp.', 'I cancelled the draft.'), False
+                    return draft_to_dict(result), self.say('Mình đã hủy bản nháp.', 'I cancelled the draft.', '草稿已取消。'), False
                 result = publish_product_draft(session, self.shop, identifier)
                 return draft_to_dict(result), self.say(f'Mình đã đăng {result.name} lên shop. Mã sản phẩm là {result.sku}.',
-                                                      f'I listed {result.name} in your shop. Its SKU is {result.sku}.'), True
+                                                      f'I listed {result.name} in your shop. Its SKU is {result.sku}.',
+                                                      f'{result.name}已经上架，SKU 是{result.sku}。'), True
             if kind == 'order':
                 if reject:
-                    return None, self.say('Mình đã bỏ yêu cầu cập nhật đơn.', 'I discarded the order update.'), False
+                    return None, self.say('Mình đã bỏ yêu cầu cập nhật đơn.', 'I discarded the order update.', '已放弃这次订单修改。'), False
                 update_order(self.shop, identifier, pending.payload)
-                return None, self.say(f'Mình đã cập nhật đơn {identifier}.', f'I updated order {identifier}.'), True
+                return None, self.say(f'Mình đã cập nhật đơn {identifier}.', f'I updated order {identifier}.', f'订单{identifier}已更新。'), True
             if kind == 'memory':
                 if reject:
-                    return None, self.say('Mình giữ nguyên ghi nhớ hiện tại.', 'I kept your shop memory.'), False
+                    return None, self.say('Mình giữ nguyên ghi nhớ hiện tại.', 'I kept your shop memory.', '店铺记忆保持不变。'), False
                 forget_memory(session, self.shop)
                 session.commit()
-                return None, self.say('Mình đã xóa ghi nhớ về shop.', 'I cleared your shop memory.'), False
+                return None, self.say('Mình đã xóa ghi nhớ về shop.', 'I cleared your shop memory.', '店铺记忆已清除。'), False
             if kind == 'price':
                 decide = reject_price_proposal if reject else confirm_price_proposal
                 result, replayed = decide(session, self.shop, identifier)
@@ -412,21 +432,11 @@ class LiveActions:
                 result = edit_to_dict(result, idempotent=replayed)
             if kind == 'archive' and not reject:
                 return result, self.say(f"Mình đã xóa {result['product_name']} khỏi gian hàng.",
-                                        f"I removed {result['product_name']} from your shop."), not replayed
-            return result, (self.say('Mình đã bỏ đề xuất cập nhật.', 'I discarded the proposed update.') if reject else
-                            self.say('Mình đã cập nhật sản phẩm trong shop.', 'I updated the product in your shop.')), not reject
-
-
-def spoken_words(value):
-    if any(char in value for char in '?"“”:'):
-        return ''
-    words = plain(value).lower().strip(' .!,…').split()
-    if words and words[0] in ('toi', 'minh', 'em', 'i'):
-        words = words[1:]
-    if words and words[-1] in ('nhe', 'a', 'please'):
-        words = words[:-1]
-    return ' '.join(words)
+                                        f"I removed {result['product_name']} from your shop.",
+                                        f"{result['product_name']}已从店铺下架。"), not replayed
+            return result, (self.say('Mình đã bỏ đề xuất cập nhật.', 'I discarded the proposed update.', '已放弃这次修改。') if reject else
+                            self.say('Mình đã cập nhật sản phẩm trong shop.', 'I updated the product in your shop.', '店铺里的商品已更新。')), not reject
 
 
 def cancel_draft_words(value):
-    return spoken_words(value) in {'huy ban nhap', 'bo ban nhap', 'huy ban nhap nay'}
+    return spoken_words(value) in {'huy ban nhap', 'bo ban nhap', 'huy ban nhap nay', 'cancel the draft', 'cancel this draft', '取消草稿', '取消这个草稿'}

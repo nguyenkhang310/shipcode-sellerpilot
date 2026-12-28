@@ -1,39 +1,40 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { ManagementData } from '../../api/types';
+import { Tap } from '../../components/ui/Tap';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import type { ManagementRoute } from './DashboardScreen';
-import { count } from './formatters';
 
 export function ActionQueue({ data, stale, onOpen }: { data: ManagementData; stale: boolean; onOpen: (route: ManagementRoute) => void }) {
-  const { IOS, BRAND } = useTheme();
+  const { IOS, BRAND, ui } = useTheme();
+  const { t, count } = useI18n();
   const items = [
-    { label: 'Chờ xác nhận', title: 'đơn chờ xác nhận', value: data.tasks.pending_orders, route: { kind: 'orders', status: 'pending' } },
-    { label: 'Chờ lấy hàng', title: 'đơn chờ lấy hàng', value: data.tasks.packing_orders, route: { kind: 'orders', status: 'paid' } },
-    { label: 'Sắp hết hàng', title: 'sản phẩm sắp hết', value: data.tasks.low_stock_products, route: { kind: 'inventory' } },
+    { label: 'Chờ xác nhận', title: '{count} đơn chờ xác nhận', value: data.tasks.pending_orders, route: { kind: 'orders', status: 'pending' } },
+    { label: 'Chờ lấy hàng', title: '{count} đơn chờ lấy hàng', value: data.tasks.packing_orders, route: { kind: 'orders', status: 'paid' } },
+    { label: 'Sắp hết hàng', title: '{count} sản phẩm sắp hết', value: data.tasks.low_stock_products, route: { kind: 'inventory' } },
   ] as const;
   const priority = items.find(item => item.value > 0);
-  const accent = BRAND.orangeInk;
-  const title = stale ? 'Cần cập nhật số liệu' : priority ? `${count(priority.value)} ${priority.title}` : 'Không có mục chờ xử lý';
-  return <View testID="action-queue" style={[s.card, { backgroundColor: IOS.card, borderColor: IOS.separator }]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={() => onOpen(stale || !priority ? { kind: 'tasks' } : priority.route)} style={({ pressed }) => [s.priority, { backgroundColor: BRAND.orangeSoft, opacity: pressed ? .85 : 1 }]}>
-      <View style={[s.mark, { backgroundColor: BRAND.orange }]} />
-      <View style={{ flex: 1, minWidth: 0 }}><Text style={[s.eyebrow, { color: accent }]}>ƯU TIÊN HÔM NAY</Text><Text numberOfLines={2} style={[s.title, { color: IOS.label }]}>{title}</Text></View>
-      <Ionicons name="arrow-forward" size={19} color={accent} />
-    </Pressable>
-    <View style={s.lanes}>{items.map((item, index) => <Pressable key={item.label} accessibilityRole="button" accessibilityLabel={item.label + ': ' + (stale ? 'chờ cập nhật' : count(item.value))} onPress={() => onOpen(item.route)} style={[s.lane, index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderColor: IOS.separator }]}>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.number, { color: BRAND.navy }]}>{stale ? '—' : count(item.value)}</Text><Text numberOfLines={2} style={[s.label, { color: IOS.secondary }]}>{item.label}</Text>
-    </Pressable>)}</View>
+  const idle = !stale && !priority;
+  const title = stale ? t('Cần cập nhật số liệu') : priority ? t(priority.title, { count: count(priority.value) }) : t('Không có mục chờ xử lý');
+  return <View testID="action-queue" style={ui.card}>
+    <View style={ui.row}>
+      <View style={[ui.iconTile, { width: 48, height: 48, borderRadius: 16, backgroundColor: idle ? IOS.greenSoft : BRAND.orangeSoft }]}>
+        <Ionicons name={idle ? 'checkmark' : stale ? 'refresh-outline' : 'time-outline'} size={24} color={idle ? IOS.green : BRAND.orangeInk} /></View>
+      <View style={ui.grow}><Text numberOfLines={2} style={[ui.listTitle, { fontSize: 18, lineHeight: 24 }]}>{title}</Text>
+        <Text style={ui.caption}>{t('Đang chờ xử lý trên toàn shop')}</Text></View>
+    </View>
+    <View style={[s.lanes, { borderColor: IOS.separator }]}>{items.map(item => <Tap key={item.label} accessibilityRole="button" accessibilityLabel={t(item.label) + ': ' + (stale ? t('chờ cập nhật') : count(item.value))} onPress={() => onOpen(item.route)} style={s.lane}>
+      <Text numberOfLines={1} style={ui.metricValue}>{stale ? '—' : count(item.value)}</Text>
+      <Text numberOfLines={2} style={[ui.caption, { fontSize: 13, lineHeight: 18 }]}>{t(item.label)}</Text>
+    </Tap>)}</View>
+    <Tap accessibilityRole="button" accessibilityLabel={title} onPress={() => onOpen(stale || !priority ? { kind: 'tasks' } : priority.route)} style={idle ? ui.secondaryButton : ui.primaryButton}>
+      <Text style={idle ? ui.secondaryText : ui.primaryText}>{idle || stale ? t('Xem tất cả') : t('Xử lý ngay')}</Text>
+    </Tap>
   </View>;
 }
 
 const s = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, overflow: 'hidden' },
-  priority: { minHeight: 104, flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 },
-  mark: { width: 3, height: 38, borderRadius: 2 },
-  eyebrow: { fontSize: 11, lineHeight: 17, fontWeight: '600', letterSpacing: 1 },
-  title: { fontSize: 16, lineHeight: 23, fontWeight: '600', marginTop: 3, minHeight: 46 },
-  lanes: { flexDirection: 'row', paddingVertical: 15 }, lane: { flex: 1, paddingHorizontal: 8, alignItems: 'center', gap: 5, minHeight: 68 },
-  number: { fontSize: 24, lineHeight: 29, fontWeight: '600', fontVariant: ['tabular-nums'], letterSpacing: -.6 },
-  label: { fontSize: 13, lineHeight: 18, textAlign: 'center', minHeight: 36 },
+  lanes: { flexDirection: 'row', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14, marginTop: 16, marginBottom: 16 },
+  lane: { flex: 1, minWidth: 0, minHeight: 52, gap: 2 },
 });

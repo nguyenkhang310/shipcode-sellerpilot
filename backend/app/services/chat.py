@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.ai.contracts import AIProvider, AIProviderError, ParsedCommand
 from app.ai.fallback import (
-    extract_price,
     extract_sku,
     extract_threshold,
+    new_price,
     normalize_text,
     parse_fallback,
+    price_change,
     reporting_days,
 )
 from app.ai.money import money_mentions, plain
@@ -34,6 +35,7 @@ from app.services.advisor import (enrich_advice, forget_memory, is_forget_reques
                                   read_memory, pricing_reply, shop_context)
 from app.services.seller_tools import (
     PriceUnchangedError,
+    ProposalConflictError,
     create_price_proposal,
     proposal_to_dict,
 )
@@ -207,6 +209,8 @@ async def handle_chat(
         if days:
             command = command.model_copy(update={'days': days})
     preferences = read_memory(session, shop, 'shop')
+    if command.intent == 'change_price' and command.sku and command.new_price_vnd is None:
+        command = moved_price(shop, command, resolved)
     result = ({**order_read, 'proposal': None} if order_read else
               execute_command(session, shop, command, preferences=preferences))
     result['facts'].update(product_context)
@@ -357,6 +361,18 @@ async def handle_chat(
     }
 
 
+def moved_price(shop, command, message):
+    """Turn "tăng thêm 20k" into a full price from the current one, still shown for confirmation."""
+    _, difference = price_change(normalize_text(message), sku=command.sku)
+    if difference is None:
+        return command
+    try:
+        current = shop.get_item_by_sku(command.sku)['price_vnd']
+    except ShopItemNotFoundError:
+        return command
+    return command.model_copy(update={'new_price_vnd': current + difference})
+
+
 def enrich_ai_command(
     command: ParsedCommand,
     *,
@@ -382,7 +398,7 @@ def enrich_ai_command(
     data['min_price_vnd'] = None
     data['max_price_vnd'] = None
     if command.intent == "change_price":
-        exact_price = extract_price(normalized_message, sku=exact_sku or data["sku"])
+        exact_price = new_price(normalized_message, sku=exact_sku or data["sku"])
         data["new_price_vnd"] = exact_price
 
     if fallback.intent == command.intent:
@@ -517,9 +533,9 @@ def execute_command(
                 {},
                 {"missing_fields": missing_fields, "sku": command.sku},
             )
-        if command.new_price_vnd <= 0 or command.new_price_vnd > 1_000_000_000:
+        if not 1_000 <= command.new_price_vnd <= 1_000_000_000:
             return response(
-                "Giá mới phải lớn hơn 0 và không vượt quá 1.000.000.000đ.",
+                "Giá bán cần từ 1.000đ đến 1.000.000.000đ. Bạn gửi lại giá đầy đủ, ví dụ **199.000đ** nhé.",
                 None,
                 {},
                 {"sku": command.sku, "new_price_vnd": command.new_price_vnd, "valid": False},
@@ -538,6 +554,8 @@ def execute_command(
                 {"sku": command.sku},
                 {"sku": command.sku, "found": False},
             )
+        except ProposalConflictError as error:
+            return response(str(error), "get_inventory", {"sku": command.sku}, {"sku": command.sku})
         except PriceUnchangedError:
             return response(
                 f"SKU {command.sku} đã có giá {format_vnd(command.new_price_vnd)}, nên không cần cập nhật.",
@@ -653,9 +671,17 @@ def suggestions_for(command, result):
         return [f"Viết mô tả bán hàng cho SKU {sku}", "Shop có sản phẩm nào sắp hết?"]
     if command.intent == "product_search" and result["facts"].get("items"):
         return [f"SKU {result['facts']['items'][0]['sku']} còn bao nhiêu?", "Hôm nay shop bán hàng thế nào?"]
+    if command.intent == "inventory_query":
+        # Do not offer the question that was just answered.
+        items = result["facts"].get("items") or []
+        return ([f"SKU {items[0]['sku']} còn bao nhiêu?"] if items else []) + [
+            "Hôm nay shop bán hàng thế nào?", "Tư vấn việc cần ưu tiên hôm nay"]
     if command.intent == "change_price":
         return ["Kiểm tra lại giá và tồn kho mã này", "Tình hình shop hôm nay"]
-    return ["Shop có sản phẩm nào sắp hết?", "Tư vấn việc cần ưu tiên hôm nay", "Tìm bàn phím"]
+    if command.intent == "shop_summary":
+        return ([] if command.compare_yesterday else ["Hôm nay so với hôm qua thế nào?"]) + [
+            "Shop có sản phẩm nào sắp hết?", "Tư vấn việc cần ưu tiên hôm nay"]
+    return ["Hôm nay shop bán hàng thế nào?", "Shop có sản phẩm nào sắp hết?", "Tư vấn việc cần ưu tiên hôm nay"]
 
 
 def response(

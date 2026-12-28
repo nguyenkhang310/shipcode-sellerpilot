@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, Text, View } from 'react-native';
 import { BrandLogo } from '../../components/ui/BrandLogo';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 
 export function TypingIndicator({ active = true }: { active?: boolean }) {
-  const { IOS, isDark } = useTheme();
+  const { ui, IOS } = useTheme();
+  const { t } = useI18n();
   const dots = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
   const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
@@ -26,11 +28,10 @@ export function TypingIndicator({ active = true }: { active?: boolean }) {
     animations.forEach(animation => animation.start());
     return () => animations.forEach(animation => animation.stop());
   }, [dots, reduceMotion, active]);
-  return <View testID="typing-indicator" accessibilityLabel="SellerPilot đang soạn câu trả lời" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20, marginBottom: 8 }}>
-    <BrandLogo size={26} />
-    <View style={{ backgroundColor: isDark ? '#24252B' : '#FFFFFF', borderRadius: 18, borderBottomLeftRadius: 5, paddingHorizontal: 17, paddingVertical: 15, flexDirection: 'row', gap: 5 }}>
-      {dots.map((dot, index) => <Animated.View key={index} testID={`typing-dot-${index}`} accessible={false} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: IOS.secondary, opacity: dot.interpolate({ inputRange: [0, 1], outputRange: [.4, 1] }), transform: [{ translateY: dot.interpolate({ inputRange: [0, 1], outputRange: [0, -4] }) }] }} />)}
+  return <View testID="typing-indicator" accessibilityLabel={t('SellerPilot đang soạn câu trả lời')} accessibilityLiveRegion="polite" style={{ marginTop: 26, marginBottom: 8 }}>
+    <View style={ui.assistantHead}><BrandLogo size={22} /><Text style={ui.assistantName}>SellerPilot</Text></View>
+    <View style={{ height: 25, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      {dots.map((dot, index) => <Animated.View key={index} testID={`typing-dot-${index}`} accessible={false} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: IOS.secondary, opacity: dot.interpolate({ inputRange: [0, 1], outputRange: [.35, 1] }), transform: [{ translateY: dot.interpolate({ inputRange: [0, 1], outputRange: [0, -4] }) }] }} />)}
     </View>
-    <Text style={{ fontSize: 12, color: IOS.secondary }}>SellerPilot</Text>
   </View>;
 }

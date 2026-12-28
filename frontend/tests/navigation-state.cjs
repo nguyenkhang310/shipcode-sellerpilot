@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const qa=name=>require(process.env.QA_NODE_MODULES?path.join(process.env.QA_NODE_MODULES,name):name);
 const React=qa('react'),{create,act}=qa('react-test-renderer');
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+const {useI18n}=require('./i18n-fixture.cjs');
 function compile(file,modules){
  const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const result={exports:{}};
@@ -18,6 +19,7 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
  const renders={dashboard:0,assistant:0,products:0,orders:0,settings:0,dock:0},mounts={assistant:0};
  let dashboard={days:1,selectedDate:null,data:{tasks:{},order_count:1},loading:false,refreshing:false,error:'',onDate(){},onDays(){},refresh(){},pullRefresh(){}};
  const ui={outer:{},app:{},host:{},scene:{position:'absolute'},header:{}};
+ let wide=false,typing=false;
  function Dashboard(){renders.dashboard++;return React.createElement('Dashboard');}
  const Assistant=React.forwardRef(function Assistant(props,ref){
   renders.assistant++;const [draft,setDraft]=React.useState('');
@@ -29,14 +31,17 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
  const Dock=React.memo(function Dock(props){renders.dock++;return React.createElement('Dock',props);});
  const {AppShell}=compile('app/AppShell.tsx',{
   'expo-status-bar':{StatusBar:'StatusBar'},
-  'react-native':{View:'View',Text:'Text',KeyboardAvoidingView:'KeyboardView',Platform:{OS:'ios'},Keyboard:{dismiss(){},addListener:()=>({remove(){}})}},
+  'react-native':{View:'View',Text:'Text',Linking:{openURL:async()=>{}},Keyboard:{dismiss(){}}},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:44,bottom:34})},
   '../api/client':{STORE_URL:'https://store.example.test'},'../features/dashboard/useManagement':{useManagement:()=>dashboard},
   './navigation':{initialTab:()=> 'home'},'../components/layout/TopBar':{TopBar:'TopBar'},
   '../components/layout/BottomNav':{BottomNav:Dock},'../features/dashboard/DashboardScreen':{DashboardScreen:Dashboard},
   '../features/dashboard/ManagementSheet':{ManagementSheet:Panel},'../features/assistant/AssistantChat':{AssistantChat:Assistant},
   '../theme/ThemeProvider':{useTheme:()=>({ui})},'../integrations/extension':{inExtension:()=>false},
-  '../integrations/ExtensionBar':{},'../components/layout/useReducedMotion':{useReducedMotion:()=>false},
+  '../integrations/ExtensionBar':{},'../i18n/LanguageProvider':{useI18n},
+  '../components/layout/SideNav':{SideNav:'SideNav'},'../components/layout/useLayout':{useWideLayout:()=>wide},
+  '../components/layout/KeyboardFrame':{KeyboardFrame:'KeyboardFrame'},'../components/layout/useKeyboard':{useKeyboard:()=>({visible:typing})},
+  '../features/assistant/live/LiveStage':{LiveStage:'LiveStage'},'../components/layout/useReducedMotion':{useReducedMotion:()=>false},
  });
  const props={darkMode:false,onDarkModeChange(){}};let root;
  await act(async()=>{root=create(React.createElement(AppShell,props));});
@@ -62,6 +67,12 @@ test('tab roots switch without an opacity/translation queue; unrelated tabs and 
     assert.equal(scene.props['aria-hidden'],key!==tab);assert(!('opacity' in style)&&!('transform' in style));
    }
   }
+  typing=true;await act(async()=>root.update(React.createElement(AppShell,{...props,darkMode:true})));
+  assert.equal(root.root.findAllByType('Dock').length,0,'The dock never sits between the composer and the keyboard');
+  typing=false;wide=true;await act(async()=>root.update(React.createElement(AppShell,props)));
+  assert.equal(root.root.findAllByType('Dock').length,0);assert.equal(root.root.findAllByType('SideNav').length,1);
+  await act(async()=>root.root.findByType('SideNav').props.onTab('assistant'));
+  assert.equal(root.root.findByType('Chat').props.draft,'Giữ bản nháp này','Changing the window width keeps the unsent message');
  }finally{await act(async()=>root.unmount());}
 });
 
@@ -71,7 +82,7 @@ test('typing loops pause in hidden tabs and never hold native list-render intera
  const {TypingIndicator}=compile('features/assistant/TypingIndicator.tsx',{
   'react-native':{View:'View',Text:'Text',Platform:{OS:'ios'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:(_,fn)=>{onReduce=fn;return{remove(){}};}},
    Animated:{Value,View:'AnimatedView',timing:(_,config)=>{timings.push(config);return{};},delay:()=>({}),sequence:()=>({}),loop:()=>{const loop={active:false,start(){this.active=true;},stop(){this.active=false;}};loops.push(loop);return loop;}},Easing:{inOut:v=>v,quad:v=>v}},
-  '../../components/ui/BrandLogo':{BrandLogo:'Logo'},'../../theme/ThemeProvider':{useTheme:()=>({IOS:{secondary:'#666'},isDark:false})},
+  '../../components/ui/BrandLogo':{BrandLogo:'Logo'},'../../theme/ThemeProvider':{useTheme:()=>({ui:{},IOS:{secondary:'#666'},isDark:false})},'../../i18n/LanguageProvider':{useI18n},
  });
  const render=active=>React.createElement(TypingIndicator,{active});
  await act(async()=>{root=create(render(true));});
@@ -100,7 +111,7 @@ test('chat controls and tabs use SF Symbols on iOS, with bundled fallback glyphs
   if(native===ios)assert.equal(result.props.name,'cube');else{
    const svg=result.props.children;assert.equal(svg.type,'Svg');
    if(platform==='web'){
-    assert.equal(svg.props['aria-hidden'],true);assert.equal(svg.props.focusable,false);
+    assert.equal(svg.props['aria-hidden'],true);assert(!svg.props.focusable);
     for(const prop of ['accessible','accessibilityElementsHidden','importantForAccessibility'])assert.equal(prop in svg.props,false,prop+' must not reach the web SVG');
    }else{assert.equal(svg.props.accessible,false);assert.equal(svg.props.accessibilityElementsHidden,true);}
   }

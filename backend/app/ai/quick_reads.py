@@ -6,6 +6,7 @@ mixed requests stay with the model. This is rule-based NLP, not a trained model.
 import re
 from datetime import date, timedelta
 
+from app.ai.chinese import HAN, chinese_sales_text
 from app.ai.contracts import ParsedCommand
 from app.ai.money import plain
 from app.ai.money import money_mentions
@@ -109,6 +110,10 @@ def english_sales_text(text):
     return text
 
 
+def foreign_sales_text(text):
+    return chinese_sales_text(text) if HAN.search(text) else english_sales_text(text)
+
+
 def sales_text(text):
     text = normalize_reporting_day_words(text)
     text = re.sub(r'\b(?:mot tuan qua|tuan qua|tuan vua roi)\b', '7 ngay qua', text)
@@ -150,6 +155,9 @@ def sales_period(text, *, today):
             year, month, day = map(int, (first, middle, last) if len(first) == 4 else (last, middle, first))
         else:
             day, month, year = map(int, (period.split('/') + [str(today.year)])[:3])
+            # In January, "30/12" is last month's date, not one eleven months ahead.
+            if period.count('/') == 1 and date(year, month, day) > today + timedelta(days=31):
+                year -= 1
         return {'day': date(year, month, day), 'days': 1}
     except ValueError:
         return {'sales_period_issue': 'invalid_date'}
@@ -208,7 +216,7 @@ def shop_summary_read(text, *, today):
 
 
 def quick_read(message, *, today):
-    text = english_sales_text(read_text(message))
+    text = foreign_sales_text(read_text(message))
     text = re.sub(r'[.?!;]\s*(?:ban )?(?:cho (?:minh|toi|em) xem|ve|xem|hien thi) '
                   r'(?:bieu do|bang so lieu|bao cao truc quan)$', '', text)
     if summary := shop_summary_read(text, today=today):

@@ -3,23 +3,16 @@ import * as Haptics from 'expo-haptics';
 import { memo, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, PressableProps, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n/LanguageProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { DockMask } from './DockMask';
 import { DockMaterial } from './DockMaterial';
 import { dockAppearance } from './dockAppearance';
 import { ASSISTANT_BUTTON_SIZE, DOCK_BAR_TOP, DOCK_HEIGHT, dockBottomInset, dockPath } from './dockGeometry';
+import { ASSISTANT_LOGO, NAV_ITEMS, type MainTab } from './navItems';
 
-const SELLERPILOT_TAB_LOGO = require('../../../assets/sellerpilot-tab-logo.png');
-
-export type MainTab = 'home' | 'products' | 'assistant' | 'orders' | 'shop';
-const ITEMS = [
-  { key: 'home', label: 'Quản lý', icon: 'overview' },
-  { key: 'products', label: 'Sản phẩm', icon: 'products' },
-  { key: 'assistant', label: 'SellerPilot', icon: 'assistant' },
-  { key: 'orders', label: 'Đơn hàng', icon: 'orders' },
-  { key: 'shop', label: 'Shop', icon: 'shop' },
-] as const;
+export type { MainTab } from './navItems';
 
 function TabFeedback({ children, raised = false, ...props }: PressableProps & { children: ReactNode; raised?: boolean }) {
   return <Pressable {...props}>
@@ -29,13 +22,14 @@ function TabFeedback({ children, raised = false, ...props }: PressableProps & { 
 
 export const BottomNav = memo(function BottomNav({ tab, onTab, reduceMotion = false }: { tab: MainTab; onTab: (tab: MainTab) => void; reduceMotion?: boolean }) {
   const { ui, isDark, BRAND } = useTheme();
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const viewport = useWindowDimensions();
   // The dock has a known width constraint. Waiting for onLayout initially put
   // the raised logo at the left edge for a frame, also on keyboard dismissal.
   const width = Math.min(480, Math.max(0, Math.min(viewport.width, 600) - 24));
   const [reduceTransparency, setReduceTransparency] = useState(false);
-  const selected = ITEMS.findIndex(item => item.key === tab);
+  const selected = NAV_ITEMS.findIndex(item => item.key === tab);
   const itemWidth = Math.max(0, (width - 10) / 5);
   const x = useRef(new Animated.Value(selected * itemWidth)).current;
   const selectionOpacity = useRef(new Animated.Value(tab === 'assistant' ? 0 : 1)).current;
@@ -78,11 +72,11 @@ export const BottomNav = memo(function BottomNav({ tab, onTab, reduceMotion = fa
       </Svg>
     </View> : null}
       <View style={[ui.dockInner, { marginTop: DOCK_BAR_TOP, height: DOCK_HEIGHT - DOCK_BAR_TOP }]}>
-        {ITEMS.map(item => item.key === 'assistant' ? <View key={item.key} pointerEvents="none" style={{ flex: 1 }} /> : <TabFeedback key={item.key} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: tab === item.key }} aria-selected={tab === item.key} onPress={() => choose(item.key)} style={ui.dockTab}><InterfaceIcon name={item.icon} size={23} color={tab === item.key ? BRAND.orangeInk : isDark ? '#C3C3CB' : '#585A64'} /><Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit minimumFontScale={0.9} style={[ui.dockLabel, { width: itemWidth + 8, maxWidth: itemWidth + 8, flexShrink: 0, textAlign: 'center' }, tab === item.key && [ui.dockSelected, { color: BRAND.orangeInk }]]}>{item.label}</Text></TabFeedback>)}
+        {NAV_ITEMS.map(item => item.key === 'assistant' ? <View key={item.key} pointerEvents="none" style={{ flex: 1 }} /> : <TabFeedback key={item.key} accessibilityRole="tab" accessibilityLabel={t(item.label)} accessibilityState={{ selected: tab === item.key }} aria-selected={tab === item.key} onPress={() => choose(item.key)} style={ui.dockTab}><InterfaceIcon name={item.icon} size={23} color={tab === item.key ? BRAND.orangeInk : isDark ? '#C3C3CB' : '#585A64'} /><Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit minimumFontScale={0.9} style={[ui.dockLabel, { width: itemWidth + 8, maxWidth: itemWidth + 8, flexShrink: 0, textAlign: 'center' }, tab === item.key && [ui.dockSelected, { color: BRAND.orangeInk }]]}>{t(item.label)}</Text></TabFeedback>)}
       </View>
-      <TabFeedback raised accessibilityRole="tab" accessibilityLabel="SellerPilot" accessibilityHint="Trò chuyện với trợ lý bán hàng" accessibilityState={{ selected: tab === 'assistant' }} aria-selected={tab === 'assistant'} onPress={() => choose('assistant')} style={[ui.aiNavItem, { left: Math.max(0, (width - ASSISTANT_BUTTON_SIZE) / 2) }]}>
-        <View testID="assistant-dock-button" style={[ui.aiNavRing, tab === 'assistant' && ui.aiNavRingActive]}><Image source={SELLERPILOT_TAB_LOGO} fadeDuration={0} resizeMode="contain" style={ui.aiNavLogo} /></View>
-        <Text maxFontSizeMultiplier={1.15} style={[ui.dockLabel, { marginTop: 4 }, tab === 'assistant' && [ui.dockSelected, { color: BRAND.orangeInk }]]}>Trợ lý</Text>
+      <TabFeedback raised accessibilityRole="tab" accessibilityLabel="SellerPilot" accessibilityHint={t('Trò chuyện với trợ lý bán hàng')} accessibilityState={{ selected: tab === 'assistant' }} aria-selected={tab === 'assistant'} onPress={() => choose('assistant')} style={[ui.aiNavItem, { left: Math.max(0, (width - ASSISTANT_BUTTON_SIZE) / 2) }]}>
+        <View testID="assistant-dock-button" style={[ui.aiNavRing, tab === 'assistant' && ui.aiNavRingActive]}><Image source={ASSISTANT_LOGO} fadeDuration={0} resizeMode="contain" style={ui.aiNavLogo} /></View>
+        <Text maxFontSizeMultiplier={1.15} style={[ui.dockLabel, { marginTop: 4 }, tab === 'assistant' && [ui.dockSelected, { color: BRAND.orangeInk }]]}>{t('Trợ lý')}</Text>
       </TabFeedback>
   </View>;
 });

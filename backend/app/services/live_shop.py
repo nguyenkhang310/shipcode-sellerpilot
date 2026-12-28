@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 from app.ai.contracts import ParsedCommand
 from app.ai.fallback import extract_sku, normalize_text, parse_fallback
-from app.ai.quick_reads import english_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
+from app.ai.quick_reads import foreign_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
 from app.services.advisor import read_memory
 from app.services.business_advisor import attach_business_brief, planning_fallback, planning_request
 from app.services.chat import execute_command
@@ -21,7 +21,7 @@ def is_sales_question(message, *, timezone):
     today = datetime.now(timezone).date()
     if command := quick_read(message, today=today):
         return command.intent == 'shop_summary'
-    text = english_sales_text(read_text(message))
+    text = foreign_sales_text(read_text(message))
     return bool(sales_period_followup(text, today=today) or sales_metric_followup(text, today=today))
 
 
@@ -85,6 +85,66 @@ def english_sales_answer(facts, *, today):
     return answer
 
 
+def chinese_sales_answer(facts, *, today):
+    end = date.fromisoformat(facts['to_date'])
+    start = date.fromisoformat(facts['from_date'])
+    if start != end:
+        period = f'{start.month}月{start.day}日到{end.month}月{end.day}日'
+    elif end == today:
+        period = '今天'
+    elif end == today - timedelta(days=1):
+        period = '昨天'
+    else:
+        period = f'{end.year}年{end.month}月{end.day}日'
+
+    status_labels = {'pending': '待确认', 'paid': '待取货', 'shipped': '运输中',
+                     'delivered': '已送达', 'cancelled': '已取消', 'returned': '已退货'}
+    metric = facts.get('sales_metric')
+    if 'all_order_status_counts' in facts:
+        return f"店铺目前有{facts['all_order_status_counts'].get(metric, 0):,}个{status_labels[metric]}订单。"
+
+    def snapshot(label, prefix=''):
+        count = facts[f'{prefix}order_count']
+        value = facts[f'{prefix}{"value_vnd" if prefix else "order_value_vnd"}']
+        if metric in status_labels:
+            placed = facts[f'{prefix}order_status_counts'].get(metric, 0)
+            answer = f'{label}下单的订单中，有{placed:,}个{status_labels[metric]}。'
+            if metric == 'delivered':
+                answer += f'已送达订单金额是{facts[f"{prefix}delivered_value_vnd"]:,}越南盾。'
+            return answer
+        if metric == 'units':
+            units = facts[f'{prefix}units_sold']
+            covered = facts[f'{prefix}orders_with_item_quantity']
+            if covered == count:
+                return f'{label}店铺卖出{units:,}件商品。'
+            if covered:
+                return f'{label}在{count:,}个有效订单中，有{covered:,}个记录了数量，共{units:,}件。'
+            return f'{label}的订单没有记录商品数量，所以暂时算不出销量。'
+        if metric == 'orders':
+            return f'{label}店铺有{count:,}个有效订单。'
+        if metric == 'order_value':
+            return f'{label}的订单总额是{value:,}越南盾。'
+        if metric == 'delivered_value':
+            return f'{label}已送达订单的金额是{facts[f"{prefix}delivered_value_vnd"]:,}越南盾。'
+        if metric == 'average_order':
+            average = round(value / count) if prefix and count else facts['average_order_vnd']
+            return f'{label}平均每单{average:,}越南盾。' if count else f'{label}没有有效订单，无法计算平均金额。'
+        return f'{label}店铺有{count:,}个有效订单，总额{value:,}越南盾。'
+
+    answer = snapshot(period)
+    if facts.get('compare_yesterday'):
+        answer += snapshot('昨天同一时间', 'previous_')
+    if metric == 'collected':
+        answer = '我这里没有到账记录，无法确认实际收款。' + answer
+    return answer
+
+
+CHINESE_PERIOD_MESSAGES = {
+    'invalid_date': '这个日期好像不对。你想查哪一天？',
+    'multiple_periods': '你想先看哪个时间段？我也可以把今天和昨天同一时间做比较。',
+    'range_limit': '请选择30天以内的时间段，或者一个自然月。',
+    'future_period': '这个时间段还没开始。你想查过去的哪个时间段？',
+}
 ENGLISH_PERIOD_MESSAGES = {
     'invalid_date': 'That date looks invalid. Which day would you like to check?',
     'multiple_periods': 'Which period should I check first? I can also compare today with the same time yesterday.',
@@ -94,6 +154,10 @@ ENGLISH_PERIOD_MESSAGES = {
 
 
 def strategy_summary(brief, *, language='vi'):
+    if language == 'zh':
+        focus = (brief.get('focus_product') or {}).get('name')
+        return (f'先为{focus}做一个小测试。完整的方案我放在聊天里了。'
+                if focus else '先从一个小测试开始。完整的方案和衡量方法都在聊天里。')
     if language == 'en':
         focus = (brief.get('focus_product') or {}).get('name')
         return (f'Start with one small test for {focus}. I put the full plan in our chat.'
@@ -120,7 +184,7 @@ def inspect_shop(session, shop, question, spoken='', *, conversation_id=None, sa
     request = spoken or question
     direct = quick_read(request, today=today) or contextual_read(request, runs, today=today)
     if sales_only and direct is None:
-        period = sales_period_followup(english_sales_text(read_text(request)), today=today)
+        period = sales_period_followup(foreign_sales_text(read_text(request)), today=today)
         if period is not None:
             direct = ParsedCommand(intent='shop_summary', **period)
     if sales_only and (not direct or direct.intent != 'shop_summary'):
@@ -176,11 +240,12 @@ def inspect_shop(session, shop, question, spoken='', *, conversation_id=None, sa
     if command.intent == 'shop_summary':
         if result['tool'] == 'get_shop_summary':
             answer = (english_sales_answer(facts, today=today) if language == 'en'
+                      else chinese_sales_answer(facts, today=today) if language == 'zh'
                       else summary_reply(facts, today=today, concise=True, focused=True))
             spoken_summary = answer.replace('**', '').replace('\n', ' ')
-        elif language == 'en':
+        elif language != 'vi':
             issue = command.sales_period_issue or 'future_period'
-            answer = ENGLISH_PERIOD_MESSAGES[issue]
+            answer = (CHINESE_PERIOD_MESSAGES if language == 'zh' else ENGLISH_PERIOD_MESSAGES)[issue]
 
     if command.intent == 'sales_advice':
         brief = attach_business_brief(shop, facts, message=planning_message, history=history, preferences=preferences)

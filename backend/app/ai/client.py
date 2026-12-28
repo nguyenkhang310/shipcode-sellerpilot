@@ -23,6 +23,7 @@ RESPONSE_SYSTEM_PROMPT += '\n\n' + PROMPT_PATH.with_name('voice.md').read_text(e
 BUSINESS_SYSTEM_PROMPT = PROMPT_PATH.with_name('business.md').read_text(encoding='utf-8')
 LISTING_SYSTEM_PROMPT = PROMPT_PATH.with_name("listing.md").read_text(encoding="utf-8")
 ADVISOR_SYSTEM_PROMPT = PROMPT_PATH.with_name("advisor.md").read_text(encoding="utf-8")
+TRANSLATE_SYSTEM_PROMPT = PROMPT_PATH.with_name("translate.md").read_text(encoding="utf-8")
 SKU_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,99}")
 
 
@@ -232,3 +233,8 @@ class OllamaClient:
             raise AIProviderError('provider_unavailable') from error
         except (ValueError, KeyError, TypeError) as error:
             raise AIProviderError('invalid_response') from error
+
+
+def translation_payload(text, target, previous=None, correction=None):
+    payload = {'target_language': target, 'text': text, 'previous_message': previous, 'correction': correction}
+    return {key: value for key, value in payload.items() if value}

@@ -2,7 +2,6 @@ const START_MS = 60;
 const SHORT_PAUSE_MS = 850;
 const LONG_PAUSE_MS = 1120;
 
-export const LIVE_WAVE_POINTS = 12;
 export type MicFrame = { pcm: Uint8Array; rate: number; rms: number };
 
 /** Reduce low-frequency rumble and raise quiet speech. Detect speech before applying gain. */
@@ -66,22 +65,6 @@ export class MicPrefix {
     this.frames = [];
     this.ms = 0;
     return frames;
-  }
-}
-
-/** Feed the light surface with signed peaks sampled across the current mic frame. */
-export function readMicWave(pcm: Uint8Array, points: Float32Array) {
-  const samples = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  const length = pcm.byteLength >> 1;
-  for (let i = 0; i < points.length; i++) {
-    const start = Math.floor(i * length / points.length);
-    const end = Math.floor((i + 1) * length / points.length);
-    let peak = 0;
-    for (let index = start; index < end; index += 2) {
-      const sample = samples.getInt16(index * 2, true) / 32768;
-      if (Math.abs(sample) > Math.abs(peak)) peak = sample;
-    }
-    points[i] = Math.max(-1, Math.min(1, peak * 5));
   }
 }
 

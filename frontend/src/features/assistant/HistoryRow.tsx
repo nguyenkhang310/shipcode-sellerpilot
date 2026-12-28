@@ -2,6 +2,8 @@ import { SystemIcon } from '../../components/ui/SystemIcon';
 import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, Text, View } from 'react-native';
 import { ConversationSummary } from '../../api/types';
+import { useI18n } from '../../i18n/LanguageProvider';
+import { Tap } from '../../components/ui/Tap';
 import { useTheme } from '../../theme/ThemeProvider';
 
 const ACTION_WIDTH = 136;
@@ -11,7 +13,8 @@ type Props = {
 };
 
 export function HistoryRow(props: Props) {
-  const { ui, IOS, isDark } = useTheme();
+  const { ui, IOS } = useTheme();
+  const { t, shortDay } = useI18n();
   const latest = useRef(props); latest.current = props;
   const x = useRef(new Animated.Value(0)).current;
   const origin = useRef(0);
@@ -32,24 +35,26 @@ export function HistoryRow(props: Props) {
     },
     onPanResponderTerminate: () => Animated.spring(x, { toValue: latest.current.revealed ? -ACTION_WIDTH : 0, useNativeDriver: Platform.OS !== 'web' }).start(),
   })).current;
-  return <View testID={'history-row-' + props.item.id} style={{ overflow: 'hidden', borderRadius: 12, marginBottom: 4 }} {...gesture.panHandlers}>
+  const action = (color: string) => ({ flex: 1, minHeight: 54, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 5, borderRadius: 16, backgroundColor: color });
+  const updated = new Date(props.item.updated_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+  return <View testID={'history-row-' + props.item.id} style={{ overflow: 'hidden', borderRadius: 18, marginBottom: 4 }} {...gesture.panHandlers}>
     <View pointerEvents={props.revealed ? 'auto' : 'none'} accessibilityElementsHidden={!props.revealed} importantForAccessibility={props.revealed ? 'auto' : 'no-hide-descendants'} aria-hidden={!props.revealed}
-      style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: ACTION_WIDTH, flexDirection: 'row', paddingVertical: 4, gap: 4 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={props.item.is_pinned ? 'Bỏ ghim cuộc trò chuyện' : 'Ghim cuộc trò chuyện'} disabled={props.disabled} onPress={props.onPin} style={({ pressed }) => ({ flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, backgroundColor: isDark ? '#343640' : '#E6E8EE', opacity: pressed ? .65 : 1 })}>
-        {props.busy ? <ActivityIndicator color={IOS.label} /> : <SystemIcon name={props.item.is_pinned ? 'pin-outline' : 'pin'} size={21} color={IOS.label} />}<Text style={{ color: IOS.label, fontSize: 13 }}>{props.item.is_pinned ? 'Bỏ ghim' : 'Ghim'}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Xóa cuộc trò chuyện" disabled={props.disabled} onPress={props.onDelete} style={({ pressed }) => ({ flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, backgroundColor: '#D94E49', opacity: pressed ? .65 : 1 })}>
-        <SystemIcon name="trash-outline" size={21} color="#FFF" /><Text style={{ color: '#FFF', fontSize: 13 }}>Xóa</Text>
-      </Pressable>
+      style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: ACTION_WIDTH, flexDirection: 'row', paddingLeft: 6, gap: 6 }}>
+      <Tap accessibilityRole="button" accessibilityLabel={props.item.is_pinned ? t('Bỏ ghim cuộc trò chuyện') : t('Ghim cuộc trò chuyện')} disabled={props.disabled} onPress={props.onPin} style={action(IOS.fill)}>
+        {props.busy ? <ActivityIndicator color={IOS.label} /> : <SystemIcon name={props.item.is_pinned ? 'pin-outline' : 'pin'} size={20} color={IOS.label} />}<Text style={{ color: IOS.label, fontSize: 13 }}>{props.item.is_pinned ? t('Bỏ ghim') : t('Ghim')}</Text>
+      </Tap>
+      <Tap accessibilityRole="button" accessibilityLabel={t('Xóa cuộc trò chuyện')} disabled={props.disabled} onPress={props.onDelete} style={action(IOS.redSoft)}>
+        <SystemIcon name="trash-outline" size={20} color={IOS.red} /><Text style={{ color: IOS.red, fontSize: 13 }}>{t('Xóa')}</Text>
+      </Tap>
     </View>
-    <Animated.View style={{ transform: [{ translateX: x }], flexDirection: 'row', alignItems: 'center', backgroundColor: isDark ? '#101114' : '#F5F5F7' }}>
+    <Animated.View style={{ transform: [{ translateX: x }], flexDirection: 'row', alignItems: 'center', borderRadius: 18, backgroundColor: props.selected ? IOS.card : IOS.bg }}>
       <Pressable accessibilityRole="button" accessibilityLabel={props.item.title} accessibilityState={{ selected: props.selected }} disabled={props.disabled}
         onPress={() => props.revealed ? props.onReveal(null) : props.onOpen()} onLongPress={() => props.onReveal(props.revealed ? null : props.item.id)}
-        style={[ui.historyRow, { flex: 1, minWidth: 0, paddingRight: 0 }, props.selected && { borderColor: IOS.label }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>{props.item.is_pinned ? <SystemIcon name="pin" size={13} color={IOS.secondary} /> : null}<Text numberOfLines={2} style={[ui.listTitle, { flex: 1 }]}>{props.item.title}</Text></View>
-        <Text style={ui.caption}>{new Date(props.item.updated_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric' })}</Text>
+        style={({ pressed }) => ({ flex: 1, minWidth: 0, paddingVertical: 12, paddingLeft: 14, gap: 2, opacity: pressed ? .65 : 1 })}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>{props.item.is_pinned ? <SystemIcon name="pin" size={13} color={IOS.secondary} /> : null}<Text numberOfLines={2} style={[ui.productName, { flex: 1 }, props.selected && { fontWeight: '600' }]}>{props.item.title}</Text></View>
+        <Text style={[ui.caption, { fontSize: 13 }]}>{shortDay(updated)}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Thao tác: ' + props.item.title} accessibilityState={{ expanded: props.revealed }} disabled={props.disabled} onPress={() => props.onReveal(props.revealed ? null : props.item.id)} style={{ width: 44, minHeight: 60, alignItems: 'center', justifyContent: 'center' }}><SystemIcon name="ellipsis-horizontal" size={19} color={IOS.secondary} /></Pressable>
+      <Tap accessibilityRole="button" accessibilityLabel={t('Thao tác: {title}', { title: props.item.title })} accessibilityState={{ expanded: props.revealed }} disabled={props.disabled} onPress={() => props.onReveal(props.revealed ? null : props.item.id)} style={{ width: 44, minHeight: 60, alignItems: 'center', justifyContent: 'center' }}><SystemIcon name="ellipsis-horizontal" size={19} color={IOS.secondary} /></Tap>
     </Animated.View>
   </View>;
 }

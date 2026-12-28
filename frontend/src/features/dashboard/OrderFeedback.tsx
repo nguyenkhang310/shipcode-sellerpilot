@@ -5,7 +5,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { useReducedMotion } from '../../components/layout/useReducedMotion';
 
 export function OrderFeedback({ message, bottom }: { message: string; bottom: number }) {
-  const { IOS, BRAND } = useTheme();
+  const { ui, IOS } = useTheme();
   const reduced = useReducedMotion(), value = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     value.setValue(0);
@@ -13,5 +13,5 @@ export function OrderFeedback({ message, bottom }: { message: string; bottom: nu
     animation.start(); return () => animation.stop();
   }, [message, reduced, value]);
   if (!message) return null;
-  return <Animated.View testID="order-feedback" pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 22, right: 22, bottom, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: IOS.card, borderColor: BRAND.orange, borderWidth: 1, borderRadius: 16, padding: 15, opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}><Ionicons name="checkmark-circle" size={23} color={BRAND.orangeInk} /><Text style={{ flex: 1, fontSize: 14, lineHeight: 20, color: IOS.label, fontWeight: '500' }}>{message}</Text></Animated.View>;
+  return <Animated.View testID="order-feedback" pointerEvents="none" accessibilityLiveRegion="polite" style={[ui.float, { position: 'absolute', left: 20, right: 20, bottom, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: IOS.card, borderRadius: 24, padding: 16, opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}><Ionicons name="checkmark-circle" size={24} color={IOS.green} /><Text style={[ui.productName, { flex: 1, fontSize: 15 }]}>{message}</Text></Animated.View>;
 }

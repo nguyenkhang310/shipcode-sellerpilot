@@ -18,9 +18,12 @@ import httpx
 from pydantic import SecretStr, ValidationError
 
 from app.ai.advisor_contracts import AdviceExtraction, AdvicePreparation
-from app.ai.client import ADVISOR_SYSTEM_PROMPT, CLASSIFIER_SYSTEM_PROMPT, LISTING_SYSTEM_PROMPT, response_prompt
+from app.ai.client import (
+    ADVISOR_SYSTEM_PROMPT, CLASSIFIER_SYSTEM_PROMPT, LISTING_SYSTEM_PROMPT, TRANSLATE_SYSTEM_PROMPT, response_prompt,
+    translation_payload,
+)
 from app.ai.context import bounded_history
-from app.ai.contracts import AIProviderError, ClassificationResult, ModelCommand, ParsedCommand, ProviderHealth
+from app.ai.contracts import AIProviderError, ClassificationResult, ModelCommand, ParsedCommand, ProviderHealth, Translation
 from app.ai.listing_contracts import ListingCopy, listing_validation_context
 from app.ai.key_pool import GeminiKeyPool, rejected_gemini_key, retry_delay
 from app.ai.money import money_hints, plain
@@ -321,6 +324,15 @@ class GeminiClient:
             'history': bounded_history(history, turns=16), 'memory': context,
             'shop_facts': facts, 'money_interpretations': money_hints(message)}, AdvicePreparation)
 
+    async def translate(self, text, *, target, previous=None, correction=None):
+        # The caller bounds this step, so a slow answer still gets its translation.
+        token = self._deadline.set(None)
+        try:
+            return (await self._structured(TRANSLATE_SYSTEM_PROMPT,
+                translation_payload(text, target, previous, correction), Translation)).text
+        finally:
+            self._deadline.reset(token)
+
     async def _structured(self, system, payload, schema, *, images=None, context=None):
         payload = dict(payload)
         try:
@@ -362,7 +374,8 @@ class GeminiClient:
                        schema.__name__, self.backup.provider, len(parts))
         async with asyncio.timeout(remaining):
             text = await self.backup.generate(system, payload, parts, schema.model_json_schema(),
-                timeout=remaining, max_tokens=self.advice_max_tokens if payload.get('shop_facts', {}).get('business_advisory') else self.max_tokens)
+                timeout=remaining, max_tokens=self.advice_max_tokens if 'target_language' in payload
+                or payload.get('shop_facts', {}).get('business_advisory') else self.max_tokens)
         self._response_source.set((self.backup.provider, self.backup.model))
         try:
             return schema.model_validate_json(text, context=context)
@@ -371,14 +384,14 @@ class GeminiClient:
 
     async def _generate(self, system, payload, *, images=None, schema=None):
         started = perf_counter()
-        task = ('listing' if 'known_product' in payload else 'classify' if 'today' in payload else
+        task = ('translate' if 'target_language' in payload else 'listing' if 'known_product' in payload else 'classify' if 'today' in payload else
                 'prepare_advice' if 'memory' in payload and 'shop_facts' in payload else
                 'extract_advice' if 'memory' in payload else 'product_edit' if 'current_product' in payload else 'chat')
         actual_provider, actual_model, outcome = None, None, 'error'
         failure_reason = failure_stage = None
         parts = image_parts(images or [])
         advice = bool(payload.get('shop_facts', {}).get('business_advisory'))
-        output_tokens = self.advice_max_tokens if advice else self.max_tokens
+        output_tokens = self.advice_max_tokens if advice or 'target_language' in payload else self.max_tokens
         can_backup = self.backup is not None and self.backup.available and self.backup.supports(len(parts))
         try:
             if not self.keys.configured:

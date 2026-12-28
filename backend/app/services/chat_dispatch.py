@@ -37,7 +37,7 @@ def listing_request(message):
         return False
     return bool(re.search(r'\b(?:dang(?: ban)?|tao|them|dua)\s+(?:(?:mot|1)\s+)?(?:san pham|mat hang|mon hang)\b', text)
                 or re.search(r'\b(?:dang|dua)\b.{0,80}\blen (?:san|shop|gian hang)\b', text)
-                or re.match(r'^(?:(?:ban|hay|giup|minh|toi|em|muon)\s+){0,4}dang\s+(?!bai|video|tin|story|reel|ky)\S', text))
+                or re.match(r'^(?:(?:ban|hay|giup|minh|toi|em|muon)\s+){0,4}dang\s+(?!(?:bai|video|tin|story|reel|ky|ki|nhap|xuat)\b)\S', text))
 
 
 async def dispatch_chat(payload: ChatRequest, session: Session, shop: UTEMallRepository, provider, settings) -> ChatResponse:
