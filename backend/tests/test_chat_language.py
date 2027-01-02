@@ -1,6 +1,7 @@
 """Chat answers in the seller's language; shop logic and history stay Vietnamese."""
 import asyncio
 import json
+import re
 from datetime import date
 from uuid import uuid4
 
@@ -214,3 +215,32 @@ def test_suggested_questions_are_known_in_every_language():
 def test_amounts_are_grouped_even_when_the_model_wrote_bare_digits():
     assert localized_numbers('**203930000₫**, 151 orders, SKU 20260001') == '**203,930,000₫**, 151 orders, SKU 20260001'
     assert localized_numbers('Tổng 1.500.000đ') == 'Tổng 1,500,000₫'
+
+
+def test_answers_about_a_busy_ai_need_no_translation():
+    from app.services.chat import fallback_explanation
+    from app.services.fixed_answers import fixed_answer
+    for reason in ('invalid_response', 'provider_timeout', 'provider_rate_limited', 'provider_unavailable'):
+        source = fallback_explanation(reason)
+        answers = {language: fixed_answer(source, language) for language in ('en', 'zh', 'hk')}
+        assert all(answers.values()) and len({source, *answers.values()}) == 4
+    assert fixed_answer('Shop có 12 đơn.', 'en') is None
+
+
+def test_listing_answers_keep_the_product_name():
+    from types import SimpleNamespace
+
+    from app.services.fixed_answers import fixed_answer
+    from app.services.product_drafts import _ready_answer
+    answer = _ready_answer(SimpleNamespace(name='Ceramic Vase 台'))
+    for language in ('en', 'zh', 'hk'):
+        assert '**Ceramic Vase 台**' in fixed_answer(answer, language)
+
+
+def test_listing_failures_in_the_source_all_have_a_fixed_translation():
+    import inspect
+
+    from app.services import fixed_answers, product_drafts
+    source = re.sub(r"[\"']\s*\n\s*[\"']", '', inspect.getsource(product_drafts))
+    for vietnamese, _, _ in fixed_answers._ANSWERS[2:6]:
+        assert vietnamese in source

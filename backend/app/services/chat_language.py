@@ -19,6 +19,7 @@ from app.models.agent_run import AgentRun
 from app.services.ai.guardrails import detect_prompt_injection, refusal
 from app.services.conversations import foreign_price_change, name_to_sku, recent_runs
 from app.services.daily_plan import is_daily_request, plan_answer
+from app.services.fixed_answers import fixed_answer
 from app.services.live_language import spoken_language
 from app.services.live_shop import chinese_sales_answer, english_sales_answer
 from app.services.stock_language import stock_answer
@@ -172,7 +173,7 @@ async def shown_reply(data, language, provider, *, today):
                 return answer
         except (KeyError, TypeError, ValueError):
             pass  # Partial facts still have the Vietnamese answer to translate.
-    return await translate(provider, data.answer, language)
+    return fixed_answer(data.answer, language) or await translate(provider, data.answer, language)
 
 
 async def answer_in_language(payload, session, shop, provider, dispatch):

@@ -562,3 +562,58 @@ def test_stock_followup_accepts_natural_quantities_without_guessing_money(tmp_pa
 def test_ambiguous_fractional_or_currency_quantities_are_not_stock(text):
     from app.ai.quantities import quantity_value
     assert quantity_value(text) is None
+
+
+@pytest.mark.parametrize(('message', 'price', 'stock'), [
+    ('List this vase for 450,000, 30 in stock', 450_000, 30),
+    ('Sell it at 450k, quantity 30', 450_000, 30),
+    ('Price: 450,000 VND. Stock: 1,200', 450_000, 1_200),
+    ('上架这个花瓶，售价450,000，库存30', 450_000, 30),
+    ('Đăng bình hoa này giá 450.000, tồn 30', 450_000, 30),
+    ('I bought for 200,000 and have 30 in stock', None, 30),
+    ('Look at 3 photos for 2 colours', None, None),
+])
+def test_price_and_stock_are_read_without_a_model(message, price, stock):
+    from app.services.product_drafts import _extract_labeled_price, _extract_labeled_stock
+    assert (_extract_labeled_price(message), _extract_labeled_stock(message)) == (price, stock)
+
+
+@pytest.mark.parametrize(('name', 'expected'), [
+    ('Ceramic Vase with Dried Flowers', 'Home & Living'), ('Canvas Backpack 20 L', 'Bags & Travel'),
+    ('Backpack with a Ceramic Mug', None), ('Garden Hose 10 m', None),
+])
+def test_category_follows_a_clear_product_name_in_english(name, expected):
+    from app.services.product_drafts import _match_category
+    categories = [{'id': index, 'name': label} for index, label in enumerate(('Home & Living', 'Bags & Travel'), 1)]
+    assert (_match_category(name, categories) or {}).get('name') == expected
+
+
+def test_category_is_inferred_when_the_model_names_the_item_but_skips_it(tmp_path):
+    client, _, _ = make_client(tmp_path)
+    with client:
+        client.app.state.ai_provider = SemanticProvider({
+            'name': 'Bình hoa gốm trắng', 'description': 'Bình hoa gốm màu trắng, hợp để bàn hoặc kệ sách.'})
+        _, reply = upload_and_reply(client)
+        draft = reply('Đăng bình này giá 450.000, tồn 30')['product_draft']
+        assert draft['category_name'] == 'Nhà Cửa & Đời Sống', draft
+        assert draft['price_vnd'] == 450_000 and draft['stock'] == 30
+
+
+def test_a_missing_description_is_asked_from_the_model_once_more(tmp_path):
+    class Forgetful(SemanticProvider):
+        async def compose_listing(self, **request):
+            raw = json.loads(await super().compose_listing(**request))
+            return json.dumps({**raw, 'description': raw['description'] if len(self.calls) == self.writes_on else None})
+
+    for writes_on, calls, status in ((2, 2, 'ready'), (9, 2, 'collecting'), (1, 1, 'ready')):
+        folder = tmp_path / str(writes_on)
+        folder.mkdir()
+        client, _, _ = make_client(folder)
+        with client:
+            provider = client.app.state.ai_provider = Forgetful({
+                'name': 'Bình hoa gốm trắng', 'description': 'Bình hoa gốm màu trắng, hợp để bàn hoặc kệ sách.'})
+            provider.writes_on = writes_on
+            _, reply = upload_and_reply(client)
+            draft = reply('Đăng bình này giá 450.000, tồn 30')['product_draft']
+            assert (len(provider.calls), draft['status']) == (calls, status), draft
+            assert draft['name'] == 'Bình hoa gốm trắng'

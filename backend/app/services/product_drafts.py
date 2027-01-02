@@ -432,17 +432,32 @@ async def advance_product_draft(
             simple_name or semantic_turn or core_complete and not draft.description))
         if needs_model:
             try:
-                copy, ai_image_count = await _compose_product_copy(
-                    session, ai_provider, draft, categories, upload_dir, message, copy_fields=copy_fields)
-                used_model = True
-                changed.update(_apply_model_details(draft, copy, message, categories,
-                    rewrite=wants_copy or simple_name or contextual_product_reference(message),
-                    keep_title=(not wants_copy and (review_only and bool(draft.name) or 'name' in copy_offer
-                                                    or 'name' in changed and labelled_copy(message))
-                                or wants_copy and bool(draft.name) and copy_fields == {'description'}),
-                    keep_description=(not wants_copy and ('description' in changed or 'description' in copy_offer)
-                                      or wants_copy and copy_fields == {'name'}),
-                    rewrite_description=wants_copy and 'description' in copy_fields))
+                for attempt in range(2):
+                    try:
+                        copy, ai_image_count = await _compose_product_copy(
+                            session, ai_provider, draft, categories, upload_dir, message, copy_fields=copy_fields)
+                    except AIProviderError:
+                        if not attempt:
+                            raise
+                        break
+                    used_model = True
+                    changed.update(_apply_model_details(draft, copy, message, categories,
+                        rewrite=wants_copy or simple_name or contextual_product_reference(message),
+                        keep_title=(not wants_copy and (review_only and bool(draft.name) or 'name' in copy_offer
+                                                        or 'name' in changed and labelled_copy(message))
+                                    or wants_copy and bool(draft.name) and copy_fields == {'description'}),
+                        keep_description=(not wants_copy and ('description' in changed or 'description' in copy_offer)
+                                          or wants_copy and copy_fields == {'name'}),
+                        rewrite_description=wants_copy and 'description' in copy_fields))
+                    # The model sometimes names the item and leaves the description out.
+                    # Everything it needs is known by then, so ask it once more.
+                    if (wants_copy or copy.clarification or draft.description or not draft_stored_images(draft)
+                            or 'name' not in changed or draft.price_vnd is None or draft.stock is None):
+                        break
+                if draft.category_id is None and draft.name and (inferred := _match_category(draft.name, categories)):
+                    # The model can name the item yet leave its category empty.
+                    draft.category_id, draft.category_name = inferred['id'], inferred['name']
+                    changed.add('category_id')
                 clarification = copy.clarification
                 validation_error = None
             except AIProviderError as error:
@@ -834,7 +849,15 @@ def _simple_name_reply(message: str) -> bool:
                 and _candidate_product_name(message))
 
 
+_FOREIGN_PRICE = re.compile(r'(?<!bought )(?<!paid )(?<!cost me )\b(?:for|at|price(?:d)?(?:\s+(?:is|of|at))?)\s*[:=]?\s*(?=\d)'
+                            r'|(?:售价|售價|价格|價格|價錢|卖|賣)(?:是|为|為|[:：])?\s*(?=\d)', re.I)
+_FOREIGN_STOCK = re.compile(r'\b(\d[\d,]*)\s+(?:(?:units?|pieces|pcs|items?)\s+)?in\s+stock\b'
+                            r'|\b(?:stock|quantity)\s*(?:is|of|[:=])?\s*(\d[\d,]*)\b|(?:库存|庫存)(?:是|有|为|為|[:：])?\s*(\d[\d,]*)', re.I)
+
+
 def _extract_labeled_stock(message: str) -> int | None:
+    if match := _FOREIGN_STOCK.search(message):
+        return _stock_number(next(value for value in match.groups() if value).rstrip(','))
     match = re.search(
         r"\b(?:tồn(?:\s+kho)?|ton(?:\s+kho)?|số\s+lượng|so\s+luong|sl)\s*"
         r"(?:là\s+|la\s+|[:=\-]\s*)?([0-9][0-9.,]*)\b",
@@ -855,6 +878,10 @@ def _extract_labeled_price(message: str) -> int | None:
         tail = message[match.end():].lstrip()
         mentions = money_mentions(tail)
         if mentions and mentions[0].start == 0 and affirmed_quote(mentions[0].text, message):
+            values.append(mentions[0].value)
+    for match in _FOREIGN_PRICE.finditer(message):
+        mentions = money_mentions(message[match.end():])
+        if mentions and mentions[0].start == 0 and (mentions[0].value or 0) >= 1_000:
             values.append(mentions[0].value)
     if not values:
         # Natural Vietnamese often inserts the product reference between the
@@ -901,7 +928,7 @@ def _apply_explicit_details(draft, message: str, categories: list[dict]) -> set[
     if name and _candidate_product_name(name) is not None and 2 <= len(name) <= 200:
         draft.name = name
         changed.add("name")
-    if re.search(r"\b(?:giá|gia|bán|ban|để|de|chốt|chot)\b", message, flags=re.I):
+    if re.search(r"\b(?:giá|gia|bán|ban|để|de|chốt|chot)\b", message, flags=re.I) or _FOREIGN_PRICE.search(message):
         price = _extract_labeled_price(message)
         if price is not None and 1_000 <= price <= 1_000_000_000:
             draft.price_vnd = price
@@ -946,7 +973,7 @@ def _match_category(message, categories):
         "Máy Tính & Laptop": ("may tinh", "laptop", "ban phim", "chuot", "man hinh", "o cung", "ssd", "usb", "webcam"),
         "Giày Dép": ("giay", "dep", "sandal", "sneaker"),
         "Túi Ví & Phụ Kiện": ("tui xach", "vi da", "balo", "that lung", "kinh mat"),
-        "Nhà Cửa & Đời Sống": ("nha cua", "noi that", "gia dung", "phong ngu", "nha bep"),
+        "Nhà Cửa & Đời Sống": ("nha cua", "noi that", "gia dung", "phong ngu", "nha bep", "binh hoa", "lo hoa"),
         "Sắc Đẹp": ("my pham", "sac dep", "son moi", "kem duong", "trang diem", "nuoc hoa"),
         "Sức Khỏe": ("suc khoe", "thuc pham chuc nang", "y te", "khau trang"),
         "Bách Hóa Online": ("bach hoa", "thuc pham", "do uong", "banh keo", "ot", "rau", "cu qua", "nong san", "gia vi"),
@@ -956,6 +983,11 @@ def _match_category(message, categories):
         "Ô Tô & Xe Máy": ("o to", "xe may", "phu tung", "mu bao hiem"),
         "Nhà Sách & Văn Phòng": ("sach", "van phong pham", "but bi", "vo hoc sinh", "giay in"),
         "Đồ Chơi": ("do choi", "lego", "mo hinh", "gau bong"),
+        "Home & Living": ("vase", "mug", "candle", "lamp", "cushion", "blanket", "tableware", "home decor"),
+        "Audio & Accessories": ("headphones", "earbuds", "earphones", "speaker", "microphone"),
+        "Computers & Desk": ("laptop", "keyboard", "mouse", "monitor", "webcam", "desk mat"),
+        "Bags & Travel": ("backpack", "tote", "handbag", "suitcase", "luggage"),
+        "Fashion & Watches": ("watch", "shirt", "t shirt", "dress", "jacket", "sneakers", "sunglasses"),
     }
     by_name = {_plain(item["name"]): item for item in categories}
     matches = []

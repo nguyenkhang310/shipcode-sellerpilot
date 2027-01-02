@@ -8,7 +8,7 @@ const BENCH: [string, number, boolean][] = [
   ['Question about connection', 1136, true], ['Draft from a photo', 1399, true], ['Same photo, new caption', 1548, true], ['Price and profit', 1612, true], ['Start a listing', 1698, true], ['Add a second photo', 1964, true],
   ['Sales advice', 2237, true], ['Photo sent after a question', 2809, true],
 ];
-const TESTS: [string, number, string][] = [['Backend', 1257, 'pytest backend/tests'], ['Chrome extension', 62, 'npm run test:extension'], ['App and API', 28, 'npm run test:api'], ['This demo', 15, 'pytest demo/tests'], ['Sign-in', 11, 'npm run test:auth']];
+const TESTS: [string, number, string][] = [['Backend', 1273, 'pytest backend/tests'], ['Chrome extension', 62, 'npm run test:extension'], ['App and API', 28, 'npm run test:api'], ['This demo', 15, 'pytest demo/tests'], ['Sign-in', 11, 'npm run test:auth']];
 
 type Row = { name: string; expects: string; ok?: boolean; ms?: number; got?: string };
 const chat = async (message: string) => (await seller<{ data: ChatData }>('/chat', { message, language: 'en', conversation_id: crypto.randomUUID(), request_id: crypto.randomUUID() })).data;
@@ -56,7 +56,7 @@ export function Evidence() {
       <p aria-live="polite">{when ? <><b>{passed} of {CHECKS.length} passed</b> {when}</> : null}</p></div>
       <div className="scroll"><table><thead><tr><th>Request</th><th>It should be</th><th>What came back</th><th className="num">Time</th></tr></thead><tbody>{rows.map((row, index) => <tr key={row.name} data-now={index === at}>
         <td>{row.name}</td><td>{row.expects}</td><td>{row.ok === undefined ? index === at ? 'Working…' : '' : <><b data-ok={row.ok}>{row.ok ? 'Pass' : 'Fail'}</b> {row.got}</>}</td><td className="num">{row.ms ? time(row.ms) : ''}</td></tr>)}</tbody></table></div></section>
-    <section className="split"><h2 className="display">1,373 tests,<br /><em>all passing</em></h2><div><dl className="tests">{TESTS.map(([name, count, command]) => <div key={name}><dt>{name}</dt><dd><b>{count.toLocaleString('en-US')}</b><code>{command}</code></dd></div>)}</dl></div></section>
+    <section className="split"><h2 className="display">1,389 tests,<br /><em>all passing</em></h2><div><dl className="tests">{TESTS.map(([name, count, command]) => <div key={name}><dt>{name}</dt><dd><b>{count.toLocaleString('en-US')}</b><code>{command}</code></dd></div>)}</dl></div></section>
     <section className="split"><h2 className="display">Answer <em>times</em></h2><div><div className="bench" role="img" aria-label="Answer times of 20 requests. Twelve direct questions took 7 to 52 milliseconds, eight AI requests took 1.1 to 2.8 seconds.">{BENCH.map(([name, ms, ai]) => <div key={name} data-ai={ai}><span>{name}</span><i><b style={{ width: `${Math.max(.6, ms / 28.09)}%` }} /></i><em>{time(ms)}</em></div>)}</div>
       <p className="text">20 of 20 completed, 21 November 2026</p><p><a className="pill pill-line" href="/ui/files/benchmark-2026-11-21.json" download>Download the raw results (JSON)</a></p></div></section>
     <section className="split"><h2 className="display">A seller’s <em>first look</em></h2><div className="text"><p>A phone-accessories seller liked the AI writing and listing from a photo, and agreed to try it in a real shop.</p></div></section>

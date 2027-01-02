@@ -26,7 +26,8 @@ HALF = re.compile(r'\s+(?:rưỡi|ruoi)\b', re.I)
 SHORT = re.compile(r'\d{1,3}(?![\w.,])')
 SPACE_TAIL = re.compile(rf'\s+(?P<number>{NUMBER})(?!\w)', re.I)
 IMPLICIT_HALF = re.compile(rf'(?<!\w)(?P<unit>{UNIT})\s+(?:rưỡi|ruoi)\b', re.I)
-BARE = re.compile(r'(?<![\w.,])-?\d+(?:[.,]\d+)*(?![\w.,])')
+# A comma after the amount can also be punctuation: "giá 450.000, tồn 30".
+BARE = re.compile(r'(?<![\w.,])-?\d+(?:[.,]\d+)*(?!\w|[.,]\d)')
 AMBIGUOUS = re.compile(rf'(?<!\w)(?:{NUMBER})\s+(?:lít|lit|chai|chục|chuc|trăm|tram|rưỡi|ruoi)\b', re.I)
 RANGE = re.compile(rf'(?<!\w){NUMBER}\s*(?:{UNIT})?\s*(?:[-–~]|đến|den|tới|toi|hoặc|hoac|hay)\s*{NUMBER}\s*(?:{UNIT})?', re.I)
 FACTORS = {'ty': 10**9, 'ti': 10**9, 'trieu': 10**6, 'tr': 10**6, 'cu': 10**6,
