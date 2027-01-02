@@ -19,15 +19,15 @@ type Run = { ask: string; masked: string; data?: ChatData; ms?: number; error?: 
 function facts(data: ChatData) {
   const lines: [string, string][] = [];
   const show = (key: string, value: unknown) => {
-    const name = key.replace(/_vnd$/, '').replaceAll('_', ' ');
+    const words = key.replace(/_vnd$/, '').replaceAll('_', ' '), name = words === 'sku' ? 'SKU' : words[0].toUpperCase() + words.slice(1);
     if (typeof value === 'number') lines.push([name, key.endsWith('_vnd') ? money(value) : value.toLocaleString('en-US') + (key.endsWith('percent') ? '%' : '')]);
-    else if (typeof value === 'string' && value.length < 60) lines.push([name, value]);
+    else if (typeof value === 'string' && value.length < 60 && !/^[a-z]+(?:_[a-z]+)+$/.test(value)) lines.push([name, value]);
     else if (Array.isArray(value) && value.length && typeof value[0] === 'object') lines.push([name, value.length + (value.length === 1 ? ' record' : ' records')]);
   };
   for (const [key, value] of Object.entries(data.facts)) if (!/^(language|shown_|updated_at|missing)/.test(key)) show(key, value);
   return lines.slice(0, 7);
 }
-const plain = (text: string) => text.split('\n').map((line, index) => <p key={index}>{line.split(/\*\*/).map((part, place) => place % 2 ? <b key={place}>{part}</b> : part)}</p>);
+const plain = (text: string) => text.replace(/^[*-] /gm, '• ').split('\n').map((line, index) => <p key={index}>{line.split(/\*\*/).map((part, place) => place % 2 ? <b key={place}>{part}</b> : part)}</p>);
 
 export function Agent() {
   const [text, setText] = useState(ASK[0]), [run, setRun] = useState<Run | null>(null), [busy, setBusy] = useState(false);
@@ -61,9 +61,9 @@ export function Agent() {
       <section data-on={Boolean(run)}><h3>Request</h3><p>{run ? run.masked : ''}</p>{run && run.masked !== run.ask ? <small>Contact details masked</small> : null}</section>
       <section data-on={Boolean(data)} data-wait={busy && !data}><h3>Understand</h3><p>{data ? refused ? 'An attempt to change its rules' : INTENT[data.intent] ?? data.intent : ''}</p>
         {data ? <small>{rules ? 'No AI needed' : `By ${data.model ?? data.provider}`}</small> : null}</section>
-      <section data-on={Boolean(data)}><h3>Use a tool</h3><p>{data ? data.tool ? <code>{data.tool}</code> : 'None yet. It needs one more detail.' : ''}</p></section>
+      <section data-on={Boolean(data)}><h3>Use a tool</h3><p>{data ? data.tool ? <code>{data.tool}</code> : facts(data).length ? 'Shop records, read only' : 'None needed' : ''}</p></section>
       <section data-on={Boolean(data)}><h3>Get facts</h3>{data ? facts(data).length ? <dl>{facts(data).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl> : <p>No shop data was needed.</p> : null}</section>
-      <section data-on={Boolean(data)}><h3>Check</h3><p>{data ? data.proposal ? 'Waiting for a yes.' : refused ? 'Refused. No model was called.' : 'Nothing changed in the shop.' : ''}</p>
+      <section data-on={Boolean(data)}><h3>Check</h3><p>{data ? data.proposal ? run?.decided ? 'The answer was given.' : 'Waiting for a yes.' : refused ? 'Refused. No model was called.' : 'Nothing changed in the shop.' : ''}</p>
         {data?.proposal ? run?.decided ? <p className="decided">{run.decided}</p> : <div className="decide"><p>{data.proposal.product_name}<br /><s>{money(data.proposal.old_price_vnd)}</s> <b>{money(data.proposal.new_price_vnd)}</b></p><button type="button" className="pill pill-orange" disabled={busy} onClick={() => void decide('confirm')}>Yes, change it</button><button type="button" className="pill pill-line" disabled={busy} onClick={() => void decide('reject')}>No</button></div> : null}</section>
       <section className="flow-answer" data-on={Boolean(data || run?.error)}><h3>Answer{run?.ms ? <span>{run.ms < 1000 ? `${run.ms} ms` : `${(run.ms / 1000).toFixed(1)} s`}</span> : null}</h3>{run?.error ? <p>{run.error}</p> : data ? plain(data.answer) : null}</section>
     </div>

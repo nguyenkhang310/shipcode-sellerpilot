@@ -11,7 +11,7 @@ const PARTS: [string, [string, string][]][] = [
 const TIME: [string, string][] = [
   ['Oct 2026', 'First version: figures, orders and drafts by chat.'],
   ['Nov 2026', 'Side panel, Live voice, UTE SV-Startup entry.'],
-  ['Dec 2026', 'New for this challenge: English and Chinese, Mandarin and Cantonese calls, daily to-do, bulk orders, alerts, contact masking.'],
+  ['Dec 2026', 'New for this challenge: English and Chinese, Mandarin and Cantonese calls, daily to‑do, bulk orders, alerts, contact masking.'],
   ['Jan 2027', 'This demo and the proposal.'],
 ];
 const TEAM: [string, string][] = [

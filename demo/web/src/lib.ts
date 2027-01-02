@@ -34,11 +34,12 @@ async function post<T>(path: string, body?: unknown, token?: string): Promise<T>
 }
 
 let current: Promise<Session> | null = null, opened: Session | null = null;
+const watching = new Set<(session: Session) => void>();
 /** One private sample shop for this browser. The phone is only shown once it exists. */
 export function openSession(again = false) {
   if (!current || again) {
     current = post<Session>('/demo/session');
-    current.then(value => { opened = value; }, () => { current = opened = null; });
+    current.then(value => { opened = value; for (const show of watching) show(value); }, () => { current = opened = null; });
   }
   return current;
 }
@@ -46,8 +47,9 @@ export function useSession() {
   const [session, setSession] = useState<Session | null>(opened), [error, setError] = useState('');
   useEffect(() => {
     let active = true;
+    watching.add(setSession);
     openSession().then(value => { if (active) setSession(value); }, (failure: Error) => { if (active) setError(failure.message); });
-    return () => { active = false; };
+    return () => { active = false; watching.delete(setSession); };
   }, []);
   return { session, error };
 }

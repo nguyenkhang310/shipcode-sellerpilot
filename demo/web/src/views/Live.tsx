@@ -24,6 +24,7 @@ export function Live() {
       {narrow ? <a className="pill pill-orange pill-big" href="/app?tab=assistant">Open the app, then tap the wave</a>
         : <button type="button" className="pill pill-orange pill-big" disabled={!state || talking} onClick={() => phone.current?.send({ sellerpilot: 'live' })}>{talking ? 'You are live' : 'Start talking'}</button>}
       <p className="fine">Speech is processed by Google Gemini.</p>
+      {narrow ? <a className="peek" href="/app?tab=assistant" aria-label="Open the app"><img className="halo" src="/ui/media/live-aurora.webp" alt="" /><img src="/ui/media/app-live.jpg" alt="A Live call in the app" /></a> : null}
     </section>
     {narrow ? null : <section className="stage-phone"><img className="halo" src="/ui/media/live-aurora.webp" alt="" />
       {session ? <Phone ref={phone} zoom={zoom} path="/app?frame=phone&tab=assistant" onState={setState} /> : <p className="stage-wait" style={{ height: 880 * zoom }}>{error || 'Setting up your shop…'}</p>}</section>}

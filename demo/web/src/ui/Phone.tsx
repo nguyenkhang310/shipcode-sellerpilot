@@ -4,7 +4,7 @@ import Bag from 'framework7-icons/react/esm/BagFill.js';
 import Film from 'framework7-icons/react/esm/PlayRectangleFill.js';
 import Globe from 'framework7-icons/react/esm/Globe.js';
 import LockFill from 'framework7-icons/react/esm/LockFill.js';
-import { SITE } from '../lib';
+import { openSession, SITE } from '../lib';
 
 export const SCREEN = { w: 393, h: 852 }, RIM = 14;
 const OUTER = { w: SCREEN.w + RIM * 2, h: SCREEN.h + RIM * 2 };
@@ -33,7 +33,7 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
   const [app, setApp] = useState<AppName | null>(null), [locked, setLocked] = useState(false);
   const [state, setState] = useState<PhoneState>({ tab: 'home', dark: false, live: false, language: 'en' });
   const [seen, setSeen] = useState({ seller: true, store: false }), [version, setVersion] = useState(0);
-  const ready = useRef(false), queue = useRef<Message[]>([]), frame = useRef<HTMLIFrameElement>(null);
+  const ready = useRef(false), loads = useRef(0), last = useRef<{ message: Message; at: number } | null>(null), queue = useRef<Message[]>([]), frame = useRef<HTMLIFrameElement>(null);
   const listeners = useRef({ onState, onReady }); listeners.current = { onState, onReady };
   const now = useClock(), pull = useMotionValue(0), press = useMotionValue(1);
   const scale = useTransform(pull, [0, 420], [1, .6]), radius = useTransform(pull, [0, 120], [0, 46]), lift = useTransform(pull, [0, 420], [0, -130]);
@@ -41,13 +41,14 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
   const open = useCallback((name: AppName) => { setLocked(false); setSeen(value => ({ ...value, [name]: true })); setApp(name); }, []);
   const home = useCallback(() => { setLocked(false); setApp(null); }, []);
   const send = useCallback((message: Message) => {
+    last.current = { message, at: Date.now() };
     open('seller');
     // A short nudge, so every tap beside the phone is seen to arrive.
     press.set(.972); void animate(press, 1, { type: 'spring', stiffness: 420, damping: 17 });
     if (ready.current) frame.current?.contentWindow?.postMessage(message, location.origin);
     else queue.current.push(message);
   }, [open, press]);
-  useImperativeHandle(ref, () => ({ send, open, home, lock: () => setLocked(true), reload: () => { ready.current = false; setVersion(value => value + 1); } }), [send, open, home]);
+  useImperativeHandle(ref, () => ({ send, open, home, lock: () => setLocked(true), reload: () => { ready.current = false; loads.current = 0; last.current = null; setVersion(value => value + 1); } }), [send, open, home]);
   // The home screen is seen for a moment, then the app opens the way it does on a real phone.
   useEffect(() => { const timer = setTimeout(() => setApp(value => value ?? 'seller'), 650); return () => clearTimeout(timer); }, []);
   useEffect(() => {
@@ -64,6 +65,20 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
     return () => removeEventListener('message', receive);
   }, []);
 
+  // What was just asked is asked again in the new shop, once its first screen stands.
+  const reopened = () => {
+    if (!loads.current++) return;
+    void openSession(true).catch(() => { /* The app shows why. */ });
+    const lost = last.current; last.current = null;
+    if (!lost || Date.now() - lost.at > 15000) return;
+    let tries = 0;
+    const wait = setInterval(() => {
+      const shown = frame.current?.contentDocument?.querySelector('[role="tab"]');
+      if (!shown && ++tries < 50) return;
+      clearInterval(wait);
+      if (shown) setTimeout(() => frame.current?.contentWindow?.postMessage(lost.message, location.origin), 700);
+    }, 200);
+  };
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const light = locked || !app || app === 'seller' && state.dark;
   const shown = (name: AppName) => app === name && !locked;
@@ -91,7 +106,9 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
           </div>
         </div>
         <motion.div {...windowProps('seller')}><motion.div className="ph-pull" style={{ scale, borderRadius: radius, y: lift }}>
-          <iframe key={version} ref={frame} src={path} title="SellerPilot app" allow="microphone; autoplay; clipboard-write" />
+          <iframe key={version} ref={frame} src={path} title="SellerPilot app" allow="microphone; autoplay; clipboard-write"
+            // The app reloads itself when its shop has closed; the QR code then needs the new shop too.
+            onLoad={reopened} />
         </motion.div></motion.div>
         {seen.store ? <motion.div {...windowProps('store')}><motion.div className="ph-pull" style={{ scale, borderRadius: radius, y: lift }}><iframe src="/store?embed=1" title="Store" /></motion.div></motion.div> : null}
         {locked ? <motion.button type="button" className="ph-lock" initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={() => setLocked(false)} aria-label="Unlock the phone">

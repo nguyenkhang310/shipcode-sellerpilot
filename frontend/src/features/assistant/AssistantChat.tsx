@@ -255,7 +255,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     setProductErrors({});
     void AsyncStorage.removeItem(STORAGE + ':draft').catch(() => {});
   };
-  async function loadConversation(id: string) {
+  async function loadConversation(id: string, atStart = false) {
     if (!await stop(false)) return;
     const version = generation.current;
     const controller = new AbortController(); request.current = controller; lock.current = true;
@@ -271,6 +271,8 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       if (e instanceof ApiError && [404, 410].includes(e.status) && conversationRef.current === id) {
         remember(null); setMessages([]); setFailedMessage('');
       }
+      // The chat this device remembered is gone: start a new one, nobody asked for the old one.
+      if (atStart && e instanceof ApiError && [404, 410].includes(e.status)) { remember(null); return; }
       setHistoryError(readableError(e)); setError('Chưa mở được hội thoại. Bạn có thể thử lại trong Lịch sử.');
     } finally {
       if (generation.current === version) { lock.current = false; setRestoring(false); }
@@ -426,7 +428,7 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       } catch { /* An invalid local record must never be submitted. */ }
       if (!pending) {
         setRestoring(false);
-        if (savedId) await loadConversation(savedId);
+        if (savedId) await loadConversation(savedId, true);
         return;
       }
       pendingChat.current = pending;
