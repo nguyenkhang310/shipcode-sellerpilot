@@ -1,5 +1,9 @@
 # ShipCode SellerPilot
 
+**[Dùng thử trên web](https://buinguyennguyenkhang03102006--sellerpilot.ap-south.modal.run)** · app thật trên
+iPhone mô phỏng, Live, cửa hàng mẫu, quy trình agent và bằng chứng kỹ thuật. Mỗi người có một shop mẫu riêng.
+Mã và cách đưa lên mạng ở [demo/](demo/README.md).
+
 Trợ lý AI dành cho **chủ shop**, kết hợp ứng dụng quản lý trên iOS và website mô phỏng Shopee. Chủ shop có thể xem số liệu, trao đổi về kinh doanh, tính giá bán và soạn sản phẩm từ ảnh; các thay đổi quan trọng có bước xác nhận.
 
 SellerPilot kết nối với gian hàng **UTech Official** trong bản Shopee Demo. Đây là hệ thống local của nhóm, không phải website Shopee chính thức và chưa kết nối API Shopee/TikTok Shop, thanh toán hoặc vận chuyển thực tế. Thư mục source vẫn là `UTE MALL/` để giữ ổn định đường dẫn database và các lệnh chạy đã có.

@@ -1,16 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppShell } from './app/AppShell';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { isShopeeExtension } from './integrations/extension';
+import { phoneInsets } from './integrations/demo';
 import { ExtensionShell } from './integrations/ExtensionShell';
 import { AuthProvider } from './features/auth/AuthProvider';
 import { AuthGate } from './features/auth/AuthGate';
 import { warmBrandAssets } from './components/ui/brandAssets';
 import { LanguageProvider } from './i18n/LanguageProvider';
 import { LivePreferencesProvider } from './features/assistant/live/preferences';
+
+const Insets = ({ children }: { children: ReactNode }) => phoneInsets
+  ? <SafeAreaInsetsContext.Provider value={phoneInsets}>{children}</SafeAreaInsetsContext.Provider> : children;
 
 export default function App() {
   useEffect(() => { void warmBrandAssets(); }, []);
@@ -40,10 +44,10 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider><LanguageProvider><ThemeProvider darkMode={darkMode} desktop={isShopeeExtension()}>
+    <SafeAreaProvider><Insets><LanguageProvider><ThemeProvider darkMode={darkMode} desktop={isShopeeExtension()}>
       {isShopeeExtension() ? <ExtensionShell /> : <AuthProvider><AuthGate><LivePreferencesProvider>
         <AppShell darkMode={darkMode} onDarkModeChange={changeDarkMode} />
       </LivePreferencesProvider></AuthGate></AuthProvider>}
-    </ThemeProvider></LanguageProvider></SafeAreaProvider>
+    </ThemeProvider></LanguageProvider></Insets></SafeAreaProvider>
   );
 }

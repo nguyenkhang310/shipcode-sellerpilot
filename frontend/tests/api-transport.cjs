@@ -39,6 +39,8 @@ test('explicit API address wins over Metro; LAN, IPv6 and tunnel fallbacks are p
   assert.equal(resolveApiUrls({...base, nativeDevelopment: false, webHost: '172.16.30.187'}).api, 'http://172.16.30.187:8000/api/v1');
   assert.equal(resolveApiUrls({...base, nativeDevelopment: false, webHost: '[::1]'}).api, 'http://[::1]:8000/api/v1');
   assert.equal(resolveApiUrls({...base, webHost: '192.168.1.5', configuredApi: 'https://api.example.test/api/v1'}).api, 'https://api.example.test/api/v1');
+  const sameAddress = resolveApiUrls({nativeDevelopment: false, android: false, webHost: 'demo.example.test', webOrigin: 'https://demo.example.test', configuredApi: '/api/v1', configuredStore: '/shop-link/'});
+  assert.deepEqual({...sameAddress}, {api: 'https://demo.example.test/api/v1', origin: 'https://demo.example.test', store: 'https://demo.example.test/shop-link'});
 });
 
 test('retry after lost response retrieves saved answer without another POST', async () => {

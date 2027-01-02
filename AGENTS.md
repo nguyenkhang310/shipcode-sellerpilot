@@ -14,6 +14,9 @@ extension đọc dữ liệu từ Kênh Người Bán đã liên kết và hỗ 
 - `extensions/shopee-connector/` là Chrome MV3. Kiểm tra đúng tab và shop trước
   khi dùng dữ liệu. Tôn trọng phạm vi đọc và điền form hiện có.
 
+- `demo/` là bản dùng thử công khai trên Modal. `demo_server/` mở cho mỗi khách một
+  shop mẫu riêng quanh `backend/app`, `web/` là cổng giới thiệu bằng tiếng Anh.
+
 ## Phát triển
 
 - Dùng Node 22 từ 22.13 trở lên và chạy `npm ci`, `npm run doctor`, `npm run demo`.

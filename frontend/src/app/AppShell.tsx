@@ -19,6 +19,7 @@ import { AssistantChat, AssistantHandle } from '../features/assistant/AssistantC
 import { PaperTheme, usePaperTheme, useTheme } from '../theme/ThemeProvider';
 import { inExtension, extensionCall } from '../integrations/extension';
 import { ExtensionBar } from '../integrations/ExtensionBar';
+import { listenPortal, tellPortal } from '../integrations/demo';
 import { useReducedMotion } from '../components/layout/useReducedMotion';
 import type { ShopNotification } from '../api/types';
 import { useLiveOpen } from '../features/assistant/live/liveOpen';
@@ -88,6 +89,22 @@ export function AppShell({ darkMode, onDarkModeChange }: { darkMode: boolean; on
   useEffect(() => { void systemAlerts.restore(language); }, [language]);
   useEffect(() => listenSystem(openNews, () => void checkNotifications()), [openNews, checkNotifications]);
   const newProduct = useCallback(() => ask('Đăng sản phẩm mới lên shop, giúp mình soạn tiêu đề và mô tả.'), [ask]);
+  const portal = useRef<Parameters<typeof listenPortal>[0]>(() => {});
+  portal.current = message => {
+    if (message.sellerpilot === 'refresh') { refreshShop(); return; }
+    setRoute(null);
+    if (message.sellerpilot === 'tab') switchTab(message.tab);
+    else if (message.sellerpilot === 'theme') onDarkModeChange(message.dark);
+    else if (message.sellerpilot === 'language') i18n.setLanguage(message.language);
+    else {
+      switchTab('assistant');
+      if (message.sellerpilot === 'ask') chat.current?.ask(message.text as Parameters<AskQuestion>[0]);
+      else if (message.sellerpilot === 'photo') chat.current?.attachPhoto(message.uri, message.text);
+      else chat.current?.startLive();
+    }
+  };
+  useEffect(() => listenPortal(message => portal.current(message)), []);
+  useEffect(() => tellPortal({ tab, dark: darkMode, live, language }), [tab, darkMode, live, language]);
   const chatting = tab === 'assistant';
   const page = usePaperTheme(chatting).IOS.bg;
   // On phones the conversation runs under a floating header, up to the top edge.

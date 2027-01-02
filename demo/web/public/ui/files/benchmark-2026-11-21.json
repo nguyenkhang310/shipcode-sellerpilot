@@ -1,0 +1,282 @@
+{
+  "tested_at": "2026-11-21T13:57:35.422615+07:00",
+  "timeout_seconds": 60.0,
+  "cases": [
+    {
+      "case": "greeting",
+      "ok": true,
+      "elapsed_ms": 52,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 113,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "summary",
+      "ok": true,
+      "elapsed_ms": 9,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 64,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "orders",
+      "ok": true,
+      "elapsed_ms": 12,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 64,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "inventory",
+      "ok": true,
+      "elapsed_ms": 18,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 64,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "sku",
+      "ok": true,
+      "elapsed_ms": 25,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 97,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "everyday_order_wording",
+      "ok": true,
+      "elapsed_ms": 23,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 64,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "everyday_low_stock_wording",
+      "ok": true,
+      "elapsed_ms": 11,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 54,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "calendar_week",
+      "ok": true,
+      "elapsed_ms": 10,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 79,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "calendar_month",
+      "ok": true,
+      "elapsed_ms": 11,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 80,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "advice",
+      "ok": true,
+      "elapsed_ms": 2237,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 1021,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "pricing",
+      "ok": true,
+      "elapsed_ms": 1612,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 157,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "connection_question",
+      "ok": true,
+      "elapsed_ms": 1136,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 130,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "listing_start_without_product",
+      "ok": true,
+      "elapsed_ms": 1698,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 86,
+      "ai_image_count": 0,
+      "fallback_stage": null
+    },
+    {
+      "case": "image_listing",
+      "ok": true,
+      "elapsed_ms": 1399,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 147,
+      "ai_image_count": 1,
+      "fallback_stage": null
+    },
+    {
+      "case": "listing_acknowledgement",
+      "ok": true,
+      "elapsed_ms": 13,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 21,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "postpone_listing",
+      "ok": true,
+      "elapsed_ms": 12,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 111,
+      "ai_image_count": null,
+      "fallback_stage": null
+    },
+    {
+      "case": "image_followup_here_it_is",
+      "ok": true,
+      "elapsed_ms": 2809,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 150,
+      "ai_image_count": 1,
+      "fallback_stage": null
+    },
+    {
+      "case": "repeated_photo_short_caption",
+      "ok": true,
+      "elapsed_ms": 1548,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 150,
+      "ai_image_count": 1,
+      "fallback_stage": null
+    },
+    {
+      "case": "appended_photo_short_caption",
+      "ok": true,
+      "elapsed_ms": 1964,
+      "http_status": 200,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "fallback_reason": null,
+      "inference_calls": {
+        "generativelanguage.googleapis.com": 1
+      },
+      "answer_chars": 150,
+      "ai_image_count": 2,
+      "fallback_stage": null
+    },
+    {
+      "case": "cancel_listing_naturally",
+      "ok": true,
+      "elapsed_ms": 7,
+      "http_status": 200,
+      "provider": "deterministic_parser",
+      "model": null,
+      "fallback_reason": null,
+      "inference_calls": {},
+      "answer_chars": 37,
+      "ai_image_count": null,
+      "fallback_stage": null
+    }
+  ]
+}

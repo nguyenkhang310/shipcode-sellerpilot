@@ -2,6 +2,7 @@ import { createContext, ReactNode, useContext, useEffect, useRef, useState } fro
 import { AppState } from 'react-native';
 import { apiRequest, ApiError, onUnauthorized, setAccessToken } from '../../api/client';
 import * as storage from './sessionStorage';
+import { DEMO, demoToken, reopenDemo } from '../../integrations/demo';
 
 export type SellerIdentity = { user: { id: number; username: string; email: string }; shop: { slug: string; name: string; role: string }; expires_at: string };
 type Phase = 'checking' | 'signed_out' | 'signed_in' | 'locked';
@@ -23,6 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const expired = () => {
     ++epoch.current; working.current = false; setBusy(false); clearMemory(); setUser(null); setPhase('signed_out'); setBiometric(false);
     setError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    reopenDemo();
     void storage.clearCredentials().catch(() => {});
   };
   const verify = async (value: string, version: number) => {
@@ -43,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (version !== epoch.current) return;
         setBiometric(enabled);
         if (enabled) { setPhase('locked'); return; }
-        const saved = await storage.savedToken(false);
+        const saved = DEMO ? await demoToken() : await storage.savedToken(false);
         if (version !== epoch.current) return;
         // A new install or an explicit logout has no session to verify.
         if (!saved) { clearMemory(); setPhase('signed_out'); return; }
@@ -57,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await storage.clearCredentials().catch(() => {});
           if (version !== epoch.current) return;
           setError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-        } else setError('Chưa kết nối được SellerPilot. Bạn có thể thử đăng nhập lại.');
+        } else setError(DEMO && e instanceof Error ? e.message : 'Chưa kết nối được SellerPilot. Bạn có thể thử đăng nhập lại.');
         clearMemory(); setPhase('signed_out');
       }
     })();

@@ -6,6 +6,8 @@ import { useReducedMotion } from '../../components/layout/useReducedMotion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandIntro } from './BrandIntro';
 import { BrandLogo } from '../../components/ui/BrandLogo';
+import { DEMO } from '../../integrations/demo';
+import { DemoDoor } from '../../integrations/DemoDoor';
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const auth = useAuth()!;
@@ -69,7 +71,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       importantForAccessibility={signedIn ? 'no-hide-descendants' : 'auto'} aria-hidden={signedIn}
       style={[StyleSheet.absoluteFill, { opacity: signedIn ? progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : 1,
         transform: [{ translateY: signedIn ? progress.interpolate({ inputRange: [0, 1], outputRange: [0, -14] }) : 0 }] }]}>
-      <LoginScreen locked={locked.current} entrance={landing} travel={travel} logoRef={loginLogo} logoVisible={introDone} />
+      {DEMO ? <DemoDoor error={auth.error} /> : <LoginScreen locked={locked.current} entrance={landing} travel={travel} logoRef={loginLogo} logoVisible={introDone} />}
     </Animated.View> : null}
     {!introDone ? <BrandIntro ready={auth.phase !== 'checking'} target={loginLogo} landing={landing} onDepart={setTravel}
       onComplete={() => { landing.setValue(1); setIntroDone(true); }} /> : null}

@@ -22,7 +22,7 @@ import { PriceProposalCard } from './PriceProposalCard';
 import { ChatWelcome, type WelcomeCounts } from './ChatWelcome';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { useTheme } from '../../theme/ThemeProvider';
-import { MessageText } from './MessageText';
+import { MessageText, SpokenText } from './MessageText';
 import { ChatReportCard } from './ChatReportCard';
 import { AssistantMark, TypingIndicator } from './TypingIndicator';
 import { Message, assistantContent, assistantMessage, chatTimeline, latestProductCards, liveShopResults, restoreMessages, uploadedImageUris } from './chatMessages';
@@ -39,7 +39,8 @@ import { WaveIcon } from './live/WaveIcon';
 import { useLivePreferences } from './live/preferences';
 import { encodeProductImage, pickProductImages, type PendingImage } from './productImages';
 
-export type AssistantHandle = { newConversation: () => void; openHistory: () => void; ask: AskQuestion };
+export type AssistantHandle = { newConversation: () => void; openHistory: () => void; ask: AskQuestion;
+  /** Put a photo in the message box, as if it had been picked. */ attachPhoto: (uri: string, text: string) => void; startLive: () => void };
 type PendingChat = { id: string; conversationId: string; text: string; phase: 'uploading' | 'sending' | 'cancelling'; uploadId?: string;
   /** Sent again unchanged on a retry, even if the app's language changed meanwhile. */
   language?: AppLanguage; source?: string };
@@ -116,7 +117,6 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
   const generation = useRef(0), lock = useRef(false), decisionLock = useRef(false), nearBottom = useRef(true);
   const stopping = useRef(false);
   const dragging = useRef(false), userScrollUntil = useRef(0);
-  const lastScroll = useRef({ y: 0, content: 0, viewport: 0 });
   const listHeight = useRef({ content: 0, visible: 0 }), keyboardMoved = useRef(0);
   const scrollFrame = useRef<number | null>(null);
   const immediateScroll = useRef(false);
@@ -402,7 +402,11 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
     const text = t(message, values);
     if (lock.current) { setDraft(text); onToast?.(t('Đã điền câu hỏi. Bạn có thể gửi khi phản hồi hiện tại hoàn tất.')); }
     else void send(text, false, translateText('vi', message, values));
-  } }));
+  }, attachPhoto: (uri, text) => {
+    if (lock.current) return;
+    setPendingImages([{ uri, fileName: 'product.jpg', mimeType: 'image/jpeg' }]); setDraft(text);
+  },
+  startLive: () => live.current?.start() }));
   useEffect(() => {
     const version = generation.current;
     setRestoring(true);
@@ -672,17 +676,21 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
         </View>
       </MessageEntrance>;
     }
-    const { text, originalText, details, reports, results } = assistantContent(message);
+    const { text, originalText, expected, details, reports, results } = assistantContent(message);
     const showReports = !browserMode && reports.length > 0;
     const editProposal = message.response?.product_edit_proposal, priceProposal = message.response?.proposal;
     const orderIds = [...new Set(results.flatMap(result => result.order_id ? [result.order_id] : []))];
-    const body = [browserMode ? originalText : text, ...details].filter(Boolean).join('\n\n');
+    const answer = browserMode ? originalText : text;
+    // Written by the server once the photos are saved, in Vietnamese.
+    const copy = message.response?.tool === 'create_product_draft' ? tr(answer) : answer;
+    const body = [expected ? '' : copy, ...details].filter(Boolean).join('\n\n');
     return <MessageEntrance key={message.id} style={ui.assistantMessageRow}
       animate={!message.livePending && !message.response?.facts?.voice && message.id === last?.id} reduceMotion={reduceMotion}
       onLayout={showReports ? event => latest.current.focusReport(message.id, event.nativeEvent.layout.y, Boolean(message.livePending)) : undefined}>
     <View style={ui.assistantContent}>
       {desktop ? <View style={ui.assistantHead}><BrandLogo size={22} /><Text style={ui.assistantName}>SellerPilot</Text></View> : null}
-      {body || showReports ? <View testID={showReports ? 'assistant-report-group' : undefined} style={ui.assistantBubble}>
+      {expected || body || showReports ? <View testID={showReports ? 'assistant-report-group' : undefined} style={ui.assistantBubble}>
+        {expected ? <SpokenText text={copy} expected={expected} /> : null}
         {body ? <View testID={showReports ? 'assistant-report-copy' : undefined}><MessageText text={body} /></View> : null}
         {showReports && reports.map(({ key, report }) => <ChatReportCard key={key} report={report} onInteract={holdReport} />)}
       </View> : null}
@@ -733,12 +741,8 @@ export const AssistantChat = forwardRef<AssistantHandle, { onShopChanged?: () =>
       onMomentumScrollEnd={() => { dragging.current = false; userScrollUntil.current = 0; }}
       onScroll={event => {
         const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-        const previous = lastScroll.current;
-        lastScroll.current = { y: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height };
-        // Browser wheel/trackpad scrolling doesn't always emit drag events.
-        const liveWebScroll = Platform.OS === 'web' && liveOpen && contentSize.height >= previous.content
-          && layoutMeasurement.height === previous.viewport && (contentOffset.y < previous.y - 2 || !nearBottom.current && contentOffset.y > previous.y);
-        if (!liveWebScroll && !dragging.current && Date.now() > userScrollUntil.current) return;
+        // Only a scroll the seller started counts. Photos that load late move the page too.
+        if (!dragging.current && Date.now() > userScrollUntil.current) return;
         readingReport.current = false;
         nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100;
         setShowLatest(!nearBottom.current);

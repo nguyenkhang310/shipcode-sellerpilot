@@ -46,3 +46,8 @@ docs/evaluations/
 docs/ADVISOR_LIVE_EVALUATION.json
 # Original competition PDFs are local reference documents
 UTE SV-Startup/
+*Participant+Handbook*.pdf
+
+# Screen recordings and the demo film are too large for Git
+*.webm
+demo/web/public/ui/media/film.mp4

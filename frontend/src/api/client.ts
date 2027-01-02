@@ -12,6 +12,7 @@ const urls = resolveApiUrls({
   metroHost: Constants.expoConfig?.hostUri ?? Constants.expoGoConfig?.debuggerHost,
   nativeDevelopment: __DEV__ && Platform.OS !== 'web',
   android: Platform.OS === 'android',
+  webOrigin: Platform.OS === 'web' && typeof location !== 'undefined' ? location.origin : undefined,
   webHost: Platform.OS === 'web' && typeof location !== 'undefined' ? location.hostname : undefined,
 });
 export const API_URL = urls.api;

@@ -1,0 +1,23 @@
+{
+  "name": "sellerpilot-demo-portal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5190",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "framework7-icons": "5.0.5",
+    "motion": "^12.0.0",
+    "qrcode-generator": "^1.4.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~6.0.3",
+    "vite": "^7.0.0"
+  }
+}

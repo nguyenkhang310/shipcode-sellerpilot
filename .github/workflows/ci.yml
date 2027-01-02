@@ -28,6 +28,8 @@ jobs:
       - run: npm run test:extension
       - run: npm run build
       - run: npm run build:ios
+      - run: npm ci && npm run build
+        working-directory: demo/web
 
   backend:
     runs-on: ubuntu-latest
@@ -42,6 +44,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.lock
       - run: python -m pip install --no-deps -e '.[dev]'
       - run: python -m pytest
+      - run: PYTHONPATH=.:../demo python -m pytest ../demo/tests
       - run: python -m app.scripts.migrate
       - run: python -m app.scripts.migrate --check
 
