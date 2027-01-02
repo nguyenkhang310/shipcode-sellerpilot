@@ -50,6 +50,25 @@ test('a verified Live sales result keeps one answer and one report while audio c
  assert.equal(content.details.length,0);
 });
 
+test('Live writes only the words already heard, then keeps them when every figure was said',()=>{
+ const answer='Today, your shop had 12 valid orders worth 8,570,000 dong.';
+ const result={id:'r',report:salesReport('2026-12-29',8570000),sales_context:{},language:'en',answer,spoken_summary:answer};
+ const at=text=>assistantContent({text,livePending:true,liveResults:[result]});
+ assert.equal(at('').text,'');
+ assert.equal(at('').expected,answer);
+ assert.equal(at('').reports.length,1);
+ assert.equal(at('Today, you received 12').text,'Today, you received 12');
+ const saved=text=>assistantContent({text,response:{facts:{live_results:[result]}}});
+ const spoken='Today, you received 12 orders with a total value of 8,570,000 Vietnamese dong.';
+ assert.equal(saved(spoken).text,spoken);
+ assert.equal(saved(spoken).expected,'');
+ assert.equal(saved('Today, you received 12 orders worth 8,750,000 dong.').text,answer);
+ assert.equal(saved('').text,answer);
+ const week='From 23 Dec to 29 Dec 2026, your shop had 151 valid orders.';
+ const weekly={...result,answer:week,spoken_summary:week};
+ assert.equal(assistantContent({text:'This week you had 151 orders.',response:{facts:{live_results:[weekly]}}}).text,'This week you had 151 orders.');
+});
+
 test('a voice report attaches to one answer before transcription and keeps its identity when saved',()=>{
  const report=salesReport('2026-11-15 → 2026-11-21',19826570000);
  const first={id:'first',turn_id:'sales',report,sales_context:{},language:'vi',answer:'Có 3.244 đơn, tổng 19.826.570.000đ.'};

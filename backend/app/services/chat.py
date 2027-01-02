@@ -20,14 +20,14 @@ from app.ai.fallback import (
 )
 from app.ai.money import money_mentions
 from app.ai.catalog_query import catalog_lookup
-from app.ai.quick_reads import quick_read, read_text, sales_period, sales_text, simple_pricing_read
+from app.ai.quick_reads import quick_read, read_text, sales_and_low_stock, sales_period, sales_read, sales_text, simple_pricing_read
 from app.ai.text import conversational_text, reply_format_issue
 from app.ai.small_talk import social_reply
 from app.integrations.ute_mall import ShopItemNotFoundError, UTEMallRepository
 from app.integrations import management
 from app.services.conversations import (
     ASK_PRODUCT, contextual_read, conversation_memory, conversation_product, has_product_reference, history_messages,
-    refers_to_published_product, resolve_message,
+    name_to_sku, refers_to_published_product, resolve_message,
 )
 from app.models.agent_run import AgentRun
 from app.models.action import ActionProposal
@@ -129,8 +129,11 @@ async def handle_chat(
     prepared_answer = None
     runs, since = conversation_memory(session, shop, conversation_id)
     conversation_id = str(conversation_id or uuid4())
-    known_read = quick_read(message, today=today) or contextual_read(message, runs, today=today)
+    sales_half = sales_and_low_stock(message, today=today)
+    known_read = (ParsedCommand(intent='inventory_query', inventory_scope='low_stock') if sales_half else
+                  quick_read(message, today=today) or contextual_read(message, runs, today=today))
     resolved = resolve_message(message, runs)
+    resolved = name_to_sku(shop, resolved, today=today)
     # A complete shop-wide read must not inherit a SKU merely because its
     # wording contains "giá trị" after a previous product discussion.
     current_command = parse_fallback(message, today=today)
@@ -216,6 +219,10 @@ async def handle_chat(
         command = moved_price(shop, command, resolved)
     result = ({**order_read, 'proposal': None} if order_read else
               execute_command(session, shop, command, preferences=preferences))
+    if sales_half and not order_read:
+        sales = execute_command(session, shop, sales_read(sales_half, today=today), preferences=preferences)
+        result['answer'] = sales['answer'] + '\n\n' + result['answer']
+        result['facts']['sales'] = sales['facts']
     result['facts'].update(product_context)
     if preferences:
         result['facts']['seller_preferences'] = preferences

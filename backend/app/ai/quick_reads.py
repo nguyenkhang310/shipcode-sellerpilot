@@ -62,12 +62,22 @@ _EN_PERIODS = {
     'this week': 'tuan nay', 'last week': 'tuan truoc',
     'this month': 'thang nay', 'last month': 'thang truoc',
 }
+_EN_SELLER = r'(?:we|i|(?:my|our|the) (?:shop|store))'
+_EN_ORDERS = (rf'(?:how many |number of )?(?:valid )?orders(?: (?:did {_EN_SELLER} (?:get|receive|have|make)|'
+              rf'do {_EN_SELLER} have|have {_EN_SELLER} (?:had|got|gotten|received)|came in))?')
+_EN_WORTH = (r'(?:(?:what|how much) (?:are|were|is|was) )?(?:they|it)(?: all)? worth|'
+             r'(?:(?:what|how much) (?:is|was|are|were) )?(?:the |their )?(?:total )?(?:order )?(?:value|revenue|sales|worth)|'
+             rf'how much (?:money )?did {_EN_SELLER} (?:sell|make|earn)')
 _EN_METRICS = (
+    # Orders and their value in one breath, or a plain "how are sales": the overview says both.
+    (rf'{_EN_ORDERS} and (?:{_EN_WORTH})', 'tong quan shop'),
+    (rf'how (?:are|is|were|was) (?:(?:my|our|the) )?(?:sales|business|shop|store)(?: doing| going| looking)?|'
+     rf'how (?:did|are) {_EN_SELLER} (?:do|doing)', 'tong quan shop'),
     (r'(?:total )?(?:value|revenue) (?:of|from) delivered orders|delivered order value', 'gia tri don da giao'),
     (r'average order value', 'gia tri trung binh moi don'),
-    (r'(?:total )?order value|(?:total )?(?:sales|revenue)|how much did (?:we|my shop) sell', 'doanh so bao nhieu'),
-    (r'(?:how many |number of )?(?:valid )?orders(?: did (?:we|my shop) (?:get|receive|have))?', 'co bao nhieu don'),
-    (r'(?:how many |number of )?(?:units|items|products)(?: (?:did (?:we|my shop) sell|sold))', 'ban duoc bao nhieu san pham'),
+    (rf'(?:total )?order value|(?:total )?(?:sales|revenue)|how much (?:money )?did {_EN_SELLER} (?:sell|make|earn)', 'doanh so bao nhieu'),
+    (_EN_ORDERS, 'co bao nhieu don'),
+    (rf'(?:how many |number of )?(?:units|items|products)(?: (?:did {_EN_SELLER} sell|sold))', 'ban duoc bao nhieu san pham'),
     (r'(?:actual payout|actual revenue|payouts|how much (?:cash |money )?did (?:we|my shop) collect)', 'tien thuc thu'),
     (r'(?:sales |shop |business )?(?:overview|summary|performance|report)|how (?:is|did) (?:my|the) shop (?:doing|do)', 'tong quan shop'),
 )
@@ -104,8 +114,9 @@ def english_sales_text(text):
         label = _EN_ORDER.get(status[1] or status[2])
         if label:
             return f'{prefix}co bao nhieu don {label} {suffix}'.strip()
+    clause = re.sub(r' so far$', '', ' '.join(body.replace(',', ' ').split()))
     for pattern, metric in _EN_METRICS:
-        if re.fullmatch(pattern, body):
+        if re.fullmatch(pattern, clause):
             return f'{prefix}{metric} {suffix}'.strip()
     return text
 
@@ -269,3 +280,26 @@ def simple_pricing_read(message):
     selling = r'(?:neu )?ban _amount_ (?:thi )?(?:con )?(?:loi|lai|tien loi) bao nhieu'
     question = rf'(?:{selling}|(?:tinh )?(?:loi|lai|tien loi|hoa von) bao nhieu)'
     return bool(re.fullmatch(rf'{detail}(?:[,;. ]+(?:va )?{detail})*[,;. ]+{question}', text))
+
+
+_JOINED = re.compile(r'\s*[,;?，；？、]\s*(?:and|và|va|同埋|以及|還有|还有|和)?\s*|\s+(?:and|và|va)\s+|同埋|以及|還有|还有|和', re.I)
+_RUNNING_LOW = re.compile(r'\brunning (?:low|out)\b|\b(?:low|out) (?:in|on|of) stock\b|\blow stock\b|\b(?:sap|gan) het\b|\bhet hang\b'
+                          r'|(?:快|就)(?:要)?(?:没|沒|冇|缺|賣完|卖完)|缺[货貨]|[库庫]存(?:不足|[偏较較]?低)')
+
+
+def sales_read(message, *, today):
+    """The sales figures a complete question or a short follow-up asks for."""
+    if command := quick_read(message, today=today):
+        return command if command.intent == 'shop_summary' else None
+    text = foreign_sales_text(read_text(message))
+    period = sales_period_followup(text, today=today)
+    return ParsedCommand(intent='shop_summary', **period) if period else sales_metric_followup(text, today=today)
+
+
+def sales_and_low_stock(message, *, today):
+    """The sales half of "how are sales today, and what is running low?", or None for any other question."""
+    parts = [part for part in _JOINED.split(message) if part and part.strip()]
+    low = [bool(_RUNNING_LOW.search(plain(part))) for part in parts]
+    if not any(low):
+        return None
+    return next((part for part, stock in zip(parts, low) if not stock and sales_read(part, today=today)), None)

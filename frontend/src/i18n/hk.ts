@@ -532,6 +532,12 @@ export const hk: Record<keyof typeof en, string> = {
   'Đã thêm {count} ảnh sản phẩm': '已加入 {count} 張商品圖片',
   'Đã gửi lại ảnh sản phẩm': '已重新傳送商品圖片',
   'Đã thêm ảnh sản phẩm': '已加入商品圖片',
+  'Đã nhận ảnh. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.':
+    '已收到圖片。我會結合你的要求來準備商品。',
+  'Đã nhận **{count} ảnh**. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.':
+    '已收到 **{count} 張圖片**。我會結合你的要求來準備商品。',
+  'Ảnh này đã có trong bản nháp. Mình dùng lại ảnh đã nhận và giữ nguyên thông tin sản phẩm.':
+    '這張圖片已在草稿中。我會繼續使用它，商品資料保持不變。',
   'Ảnh chưa tải xong. Bạn chọn hoặc gửi lại ảnh nhé.': '圖片尚未上載完成，請重新選擇或傳送。',
   'Chưa xử lý được ảnh. Bạn thử chọn lại giúp mình nhé.': '無法處理圖片，請重新選擇。',
   'Không tìm thấy bản nháp sản phẩm.': '找不到商品草稿。',

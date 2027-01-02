@@ -577,6 +577,12 @@ export const en = {
   'Đã thêm {count} ảnh sản phẩm': 'Added {count} product photo{s}',
   'Đã gửi lại ảnh sản phẩm': 'Product photos sent again',
   'Đã thêm ảnh sản phẩm': 'Product photo added',
+  'Đã nhận ảnh. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.':
+    'Got your photo. I’ll use it with your notes to prepare the listing.',
+  'Đã nhận **{count} ảnh**. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.':
+    'Got **{count} photo{s}**. I’ll use them with your notes to prepare the listing.',
+  'Ảnh này đã có trong bản nháp. Mình dùng lại ảnh đã nhận và giữ nguyên thông tin sản phẩm.':
+    'This photo is already in the draft. I’ll keep using it and leave the product details as they are.',
   'Ảnh chưa tải xong. Bạn chọn hoặc gửi lại ảnh nhé.':
     'The photo hasn’t finished uploading. Please choose or send it again.',
   'Chưa xử lý được ảnh. Bạn thử chọn lại giúp mình nhé.': 'Couldn’t process the photo. Please choose it again.',

@@ -17,9 +17,10 @@ function fill(template: string, values?: Values) {
 const FILLED_MESSAGES = ([
   'API trả lỗi HTTP {status}', 'Mỗi sản phẩm cần từ 1 đến {max} ảnh.', 'Bản nháp đã có {current} ảnh. Mỗi sản phẩm tối đa {max} ảnh.',
   'Theo dõi đơn #{id}', 'Viết mô tả bán hàng cho SKU {sku}', 'SKU {sku} còn bao nhiêu?', 'Tối ưu mô tả cho SKU {sku}',
-  'Viết kịch bản TikTok ngắn cho SKU {sku}', 'Đã thêm {count} ảnh sản phẩm', 'Đã gửi {count} ảnh sản phẩm', 'Tồn kho không quá {limit}', 'Trên {limit}', 'Còn 1–{limit}',
+  'Viết kịch bản TikTok ngắn cho SKU {sku}', 'Đã thêm {count} ảnh sản phẩm', 'Đã gửi {count} ảnh sản phẩm',
+  'Đã nhận **{count} ảnh**. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.', 'Tồn kho không quá {limit}', 'Trên {limit}', 'Còn 1–{limit}',
 ] satisfies Message[]).map(message => ({
-  message, shape: new RegExp('^' + message.replace(/[.?+()]/g, '\\$&').replace(/\{(\w+)\}/g, (_, name: string) => `(?<${name}>${name === 'sku' ? '\\S+' : '\\d+'})`) + '$'),
+  message, shape: new RegExp('^' + message.replace(/[.*?+()]/g, '\\$&').replace(/\{(\w+)\}/g, (_, name: string) => `(?<${name}>${name === 'sku' ? '\\S+' : '\\d+'})`) + '$'),
 }));
 
 /** Server and thrown messages arrive as Vietnamese text. Unknown ones stay readable as they are. */

@@ -40,6 +40,9 @@ test('server messages with values inside are translated and unknown text stays a
   assert.match(translateText('en', billing), /prepaid|credit/i);
   assert.match(translateText('en', 'SKU P001 còn bao nhiêu?'), /P001/);
   assert.match(translateText('zh', 'SKU P001 còn bao nhiêu?'), /P001.*[\u4e00-\u9fff]/);
+  const photos = count => `Đã nhận **${count} ảnh**. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.`;
+  assert.match(translateText('en', photos(3)), /^Got \*\*3 photos\*\*\./);
+  assert.match(translateText('hk', photos(3)), /3 張圖片/);
   assert.equal(translateText('en', '{count} đơn chờ xác nhận', { count: 1 }).includes('orders'), false);
   assert.match(translateText('en', '{count} đơn chờ xác nhận', { count: 2 }), /^2 orders/);
   for (const language of ['en', 'zh', 'hk']) {

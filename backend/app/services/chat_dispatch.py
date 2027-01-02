@@ -10,7 +10,7 @@ from app.ai.listing_text import listing_copy_choice
 from app.ai.money import money_mentions
 from app.ai.money import plain
 from app.ai.quantities import quantity_value
-from app.ai.quick_reads import quick_read
+from app.ai.quick_reads import quick_read, sales_and_low_stock
 from app.ai.small_talk import social_reply
 from app.integrations.ute_mall import ShopDatabaseError, UTEMallRepository
 from app.schemas.chat import ChatRequest, ChatResponse
@@ -20,7 +20,7 @@ from app.services.ai.guardrails import detect_prompt_injection
 from app.services.daily_plan import is_daily_request
 from app.services.chat import handle_chat, is_casual_message
 from app.services.order_assistant import is_order_question
-from app.services.conversations import contextual_read, conversation_memory, recent_runs, history_messages
+from app.services.conversations import contextual_read, conversation_memory, note_products, recent_runs, history_messages
 from app.services.product_edit_chat import is_product_edit_request, pending_edit, handle_product_edit
 from app.services.product_archive_chat import archive_target_reply, is_product_archive_request, prepare_product_removal
 from app.ai.fallback import extract_sku
@@ -45,11 +45,12 @@ def listing_request(message):
 async def dispatch_chat(payload: ChatRequest, session: Session, shop: UTEMallRepository, provider, settings) -> ChatResponse:
     try:
         review_only = session.info.get('review_only', False)
+        note_products(shop, payload.message)
         conversation_id = str(payload.conversation_id) if payload.conversation_id else None
         active_draft = get_active_draft(session, shop, conversation_id)
         previous = recent_runs(session, shop, conversation_id, limit=24)
         today = datetime.now(shop.timezone).date()
-        known_read = quick_read(payload.message, today=today)
+        known_read = quick_read(payload.message, today=today) or sales_and_low_stock(payload.message, today=today)
         quantity_reply = (active_draft is not None and not payload.message.rstrip().endswith('?')
                           and quantity_value(payload.message) is not None)
         edit = pending_edit(previous)

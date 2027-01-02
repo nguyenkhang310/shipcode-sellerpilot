@@ -3,7 +3,7 @@ import asyncio
 import base64
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from threading import Event
 from types import SimpleNamespace
 
@@ -28,7 +28,8 @@ from app.services.live_history import LiveHistory
 from app.services.live_language import (
     APPROVALS, LIVE_GREETINGS, merge_transcript, reads_archive_phrase, spoken_language, spoken_listing_name, spoken_words, unclear_vietnamese,
 )
-from app.services.live_shop import inspect_shop, strategy_summary
+from app.ai.quick_reads import sales_and_low_stock
+from app.services.live_shop import best_seller_answer, best_seller_days, inspect_shop, strategy_summary
 from app.services.product_drafts import publish_product_draft
 from app.services.product_archive_chat import is_product_archive_request
 from test_auth import secured, sign_in  # noqa: F401 - pytest fixture import
@@ -183,6 +184,60 @@ def test_live_copy_choice_survives_reconnect_and_only_rewrites_after_acceptance(
         assert history.copy_subject is None
 
     asyncio.run(scenario(history))
+
+
+def test_a_best_seller_question_gets_the_ranking_and_not_a_plan():
+    today = datetime(2026, 12, 29).date()
+    for question, days in (('Sản phẩm nào bán chạy nhất trong tuần này?', 7), ('Hôm nay món nào bán chạy nhất?', 1),
+                           ('Top 3 sản phẩm bán chạy tháng này', 29), ('Which product is selling best this week?', 7),
+                           ('What is our best seller in the last 14 days?', 14)):
+        assert best_seller_days('', question, today=today) == days, question
+    for question in ('Làm sao để sản phẩm bán chạy hơn?', 'Lập kế hoạch cho sản phẩm bán chạy nhất', 'Hôm qua món nào bán chạy nhất?',
+                     'Viết kịch bản video cho món bán chạy nhất', 'Ngày nào bán chạy nhất?', 'Món này bán được không?'):
+        assert best_seller_days(question, '', today=today) is None, question
+    assert best_seller_days('How do I sell more of it?', 'Sản phẩm nào bán chạy nhất?', today=today) is None
+
+    item = lambda name, units: {'name': name, 'units_sold': units}
+    snapshot = {'period': {'from_date': '2026-12-23', 'to_date': '2026-12-29'}, 'attribution': {'available': True},
+                'period_top_products': [item('Bình giữ nhiệt', 1250), item('Đèn bàn', 40), item('Tai nghe', 31)]}
+    assert best_seller_answer(snapshot) == ('Từ 23/12 đến 29/12/2026, Bình giữ nhiệt bán chạy nhất với 1.250 chiếc. '
+                                            'Tiếp theo là Đèn bàn (40 chiếc) và Tai nghe (31 chiếc).')
+    assert best_seller_answer(snapshot, language='en') == (
+        'From 23 Dec to 29 Dec 2026, Bình giữ nhiệt sold best with 1,250 units. Next: Đèn bàn with 40 and Tai nghe with 31.')
+    assert best_seller_answer(snapshot, language='zh').startswith('12月23日到12月29日，Bình giữ nhiệt卖得最好，售出1,250件。')
+    assert '賣得最好' in best_seller_answer(snapshot, language='hk')
+    snapshot['attribution']['available'] = False
+    assert 'chưa xếp hạng' in best_seller_answer(snapshot)
+
+
+def test_live_shows_a_written_plan_in_the_language_of_the_session(secured):
+    client, _ = secured
+    token = live_token(client)
+
+    class Translator(SemanticProvider):
+        async def translate(self, text, *, target, previous=None, correction=None):
+            self.target = target
+            return text.replace('Kế hoạch', 'Plan')
+
+    provider = client.app.state.ai_provider = Translator({})
+    events = []
+
+    async def scenario(language):
+        async def send(event):
+            events.append(event)
+
+        history = LiveHistory(client.app.state, token, uuid4(), 'fixture', language)
+        history.user = 'Lập kế hoạch bán hàng 7 ngày tới'
+        socket = SimpleNamespace(app=client.app, send_json=send)
+        result = await live.shop_tool(socket, token, 'inspect_shop', {'question': history.user}, history,
+                                      LiveActions(socket, history), {'turn_signals': 1, 'speech_finished': True})
+        assert result['accepted'] and result['detailed_plan']
+
+    asyncio.run(scenario('en'))
+    assert provider.target == 'English' and '**Plan 7' in events[-1]['answer'] and 'Kế hoạch' not in events[-1]['answer']
+    del provider.target
+    asyncio.run(scenario('vi'))
+    assert not hasattr(provider, 'target') and '**Kế hoạch 7' in events[-1]['answer']
 
 
 def test_live_strategy_summary_points_to_the_written_plan():
@@ -362,6 +417,40 @@ def test_end_of_microphone_audio_does_not_authorize_a_partial_confirmation():
     assert not live.voice_finished(speech)
     assert live.voice_finished({**speech, 'speech_finished': True})
     assert not live.voice_finished({**speech, 'speech_finished': True, 'awaiting_turn': False})
+
+
+def test_live_caption_starts_over_when_a_checked_reply_replaces_the_spoken_one(secured, monkeypatch):
+    client, _ = secured
+
+    class ReplacedReply(GeminiFixture):
+        async def send(self, value):
+            if 'activityEnd' not in json.loads(value).get('realtimeInput', {}):
+                return
+            for content in (
+                {'inputTranscription': {'text': 'How are you today?', 'finished': True, 'languageCode': 'en'}},
+                {'outputTranscription': {'text': "I'd be happy to help. Could"}},
+                {'interrupted': True},
+                {'outputTranscription': {'text': 'Doing great. What do you need?', 'finished': True},
+                 'generationComplete': True, 'turnComplete': True},
+            ):
+                await self.events.put(json.dumps({'serverContent': content}))
+
+    upstream = ReplacedReply()
+    monkeypatch.setattr(client.app.state.settings, 'gemini_api_key', SecretStr('fixture-key'))
+    monkeypatch.setattr(live, 'connect', lambda *_, **__: upstream)
+    with client.websocket_connect('/api/v1/live') as socket:
+        socket.send_json({'type': 'auth', 'token': live_token(client), 'turn_protocol': 1})
+        assert socket.receive_json()['type'] == 'ready'
+        socket.send_json({'type': 'speech_start'})
+        socket.send_json({'type': 'audio', 'rate': 16000, 'data': 'AAA='})
+        assert socket.receive_json()['type'] == 'audio_received'
+        socket.send_json({'type': 'turn'})
+        captions = []
+        while (event := socket.receive_json())['type'] != 'turn_saved':
+            if event.get('role') == 'assistant':
+                captions.append(event['text'])
+        assert captions[-1] == 'Doing great. What do you need?'
+        assert event['turn']['response']['answer'] == 'Doing great. What do you need?'
 
 
 def test_live_streams_an_ordinary_reply_while_gemini_is_still_speaking(secured, monkeypatch):
@@ -1003,6 +1092,29 @@ def test_live_report_preserves_spoken_seven_days_followed_by_chart_request(secur
     assert len(result['report']['charts'][0]['points']) == 7
 
 
+@pytest.mark.parametrize(('language', 'question', 'sales', 'stock'), [
+    ('en', 'How are sales today, and which products are running low?', 'Today', 'SEED-PHONE'),
+    ('vi', 'Hôm nay bán được bao nhiêu và món nào sắp hết hàng?', 'Hôm nay', 'SEED-PHONE'),
+    ('zh', '今天销售额多少，还有哪些商品快没货了？', '今天', 'SEED-PHONE'),
+])
+def test_live_answers_sales_and_low_stock_asked_together(secured, language, question, sales, stock):
+    client, _ = secured
+    state = client.app.state
+    with sqlite3.connect(state.shop_repository.database_path) as connection:
+        connection.execute("UPDATE product_variant SET stock=2 WHERE sku='SEED-PHONE'")
+    with state.session_factory() as session:
+        result = inspect_shop(session, state.shop_repository, question, question, language=language)
+    assert sales in result['answer'] and stock in result['answer']
+    assert result['facts']['days'] == 1
+    assert result['facts']['low_stock']['items']
+    assert 'sales_context' not in result
+
+
+@pytest.mark.parametrize('question', ['How are sales today?', 'Món nào sắp hết hàng?', 'Hôm nay bán được bao nhiêu và lời bao nhiêu?'])
+def test_one_question_is_not_read_as_sales_and_stock(question):
+    assert sales_and_low_stock(question, today=date(2027, 1, 2)) is None
+
+
 def test_live_report_uses_the_spoken_inventory_threshold(secured):
     client, _ = secured
     state = client.app.state
@@ -1475,7 +1587,7 @@ def test_live_order_and_price_updates_use_shop_rules_and_fresh_approval(secured)
         assert (await actions.decide('Confirm order update.', finished=True))['answer'] == 'I updated order 1.'
         history.language = 'vi'
         price = await actions.ask_chat('Đổi giá SKU SEED-PHONE thành 500000 đồng')
-        assert '500000' in price['review']
+        assert '500.000' in price['review']
         actions.pending.armed = True
         assert (await actions.decide('Tôi xác nhận đổi giá.', finished=True))['accepted']
 
@@ -1636,7 +1748,7 @@ def test_hong_kong_approval_publishes_only_the_reviewed_change(secured):
 
     async def run():
         review = await actions.ask_chat('Đổi giá SKU SEED-PHONE thành 500000 đồng')
-        assert '確認更新商品' in review['review'] and '500000' in review['review']
+        assert '確認更新商品' in review['review'] and '500,000' in review['review']
         actions.pending.armed = True
         assert not (await actions.decide('確認更新商品嗎？', finished=True))['accepted']
         assert not (await actions.decide('確認發佈', finished=True))['accepted']
@@ -1728,7 +1840,7 @@ def test_chinese_approval_publishes_only_the_reviewed_change(secured):
 
     async def run():
         review = await actions.ask_chat('Đổi giá SKU SEED-PHONE thành 500000 đồng')
-        assert '确认更新商品' in review['review'] and '500000' in review['review']
+        assert '确认更新商品' in review['review'] and '500,000' in review['review']
         assert not (await actions.decide('确认更新商品', finished=True))['accepted']
         actions.pending.armed = True
         assert not (await actions.decide('确认更新商品吗？', finished=True))['accepted']

@@ -532,6 +532,12 @@ export const zh: Record<keyof typeof en, string> = {
   'Đã thêm {count} ảnh sản phẩm': '已添加 {count} 张商品图片',
   'Đã gửi lại ảnh sản phẩm': '已重新发送商品图片',
   'Đã thêm ảnh sản phẩm': '已添加商品图片',
+  'Đã nhận ảnh. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.':
+    '已收到图片。我会结合你的要求来准备商品。',
+  'Đã nhận **{count} ảnh**. Mình sẽ dùng ảnh cùng yêu cầu của bạn để soạn sản phẩm.':
+    '已收到 **{count} 张图片**。我会结合你的要求来准备商品。',
+  'Ảnh này đã có trong bản nháp. Mình dùng lại ảnh đã nhận và giữ nguyên thông tin sản phẩm.':
+    '这张图片已在草稿中。我会继续使用它，商品信息保持不变。',
   'Ảnh chưa tải xong. Bạn chọn hoặc gửi lại ảnh nhé.': '图片尚未上传完成，请重新选择或发送。',
   'Chưa xử lý được ảnh. Bạn thử chọn lại giúp mình nhé.': '无法处理图片，请重新选择。',
   'Không tìm thấy bản nháp sản phẩm.': '找不到商品草稿。',

@@ -72,7 +72,7 @@ _MANDARIN = tuple((re.compile(pattern), word) for pattern, word in (
     (r'[賣卖][晒曬]', '卖完'), (r'冇[貨货]', '没货'), (r'就[嚟來来]|就快', '快要'), (r'[邊边]啲', '哪些'), (r'[邊边][個个]', '哪个'),
     (r'啲(?:[乜咩]嘢|[乜咩])|[乜咩]嘢|乜|咩(?=[貨货商產产單单要])', '什么'), (r'[呢嗰]?[間间][舖鋪铺]', '店铺'), (r'唔好', '不要'), (r'睇(?:下|吓)', '看一下'), (r'睇', '看'), (r'[畀俾]', '给'),
     (r'[啲]', '些'), (r'冇', '没有'), (r'唔[該该]', '麻烦'), (r'多[謝谢]', '谢谢'), (r'唔', '不'), (r'咗', '了'), (r'嘅', '的'),
-    (r'係', '是'), (r'呢[個个]', '这个'), (r'嗰[個个]', '那个'), (r'出[貨货]', '发货'), (r'[㗎喇啦囉咯噃]+$', ''),
+    (r'係', '是'), (r'哋', '们'), (r'呢[個个]', '这个'), (r'嗰[個个]', '那个'), (r'出[貨货]', '发货'), (r'[㗎喇啦囉咯噃]+$', ''),
 ))
 
 
@@ -99,7 +99,7 @@ _FIXED = {'before': 'hom kia', 'yesterday': 'hom qua', 'today': 'hom nay', 'tomo
           'next_week': 'tuan sau', 'last_month': 'thang truoc', 'this_month': 'thang nay', 'next_month': 'thang sau'}
 _LEAD = re.compile(r'^(?:你好|您好|嗨|喂|麻烦|请问|请|帮忙|帮我|给我|告诉我|我想知道|我想看|想看|看看|看一下|看下|查一下|查查|查看|查询|查|显示|看|那么|那)+')
 _TAIL = re.compile(r'(?:呢|吗|嘛|啊|呀|哦|吧|谢谢|一下)+$')
-_SHOP = re.compile(r'(?:我们|咱们|我|你)?(?:店铺|店里|商店|小店|店|shop)(?:里)?')
+_SHOP = re.compile(r'(?:我们|咱们|我|你)?间?(?:店铺|店里|商店|小店|铺头|铺|店|shop)(?:里)?')
 _JOIN = r'(?:和|跟|与|同|对比|相比较|相比|比较|比起|比)'
 _N = r'(?:多少|几)(?:个|笔|张|份)?'
 _STATUSES = (
@@ -111,6 +111,9 @@ _STATUSES = (
     ('da hoan', r'已?退(?:货|回)'),
 )
 _METRICS = (
+    # Orders and their value in one breath: the overview says both.
+    (rf'(?:有|接到|收到|来|成交|出|卖(?:出)?)?{_N}(?:订单|单)[,，、;；。.?？]?(?:和|跟|还有|以及)?'
+     r'(?:(?:卖|售)(?:出)?|总?(?:金额|价值|营业额|销售额|成交额|订单金额)?)(?:是|有|值)?多少钱?', 'tong quan shop'),
     (r'已(?:送达|完成|签收)订单总?(?:金额|价值)是?(?:多少)?钱?', 'gia tri don da giao'),
     (r'客单价是?(?:多少)?|平均(?:每(?:单|个订单|笔订单)|订单|一单)(?:金额|价值)?是?(?:多少)?钱?', 'gia tri trung binh moi don'),
     (r'(?:实际)?(?:到账|入账|收款)(?:金额)?是?(?:多少)?钱?|实收(?:金额)?是?(?:多少)?钱?|收到多少钱', 'tien thuc thu'),
@@ -146,7 +149,7 @@ def chinese_sales_text(text):
         prefix, body = 'trong do ', body.replace('其中', '', 1)
     compared = len(periods) == 2 and bool(re.search(_JOIN, body))
     body = _SHOP.sub('', body.replace('|', ''))
-    body = re.sub(r'的|了|一共|总共|大概', '', body)
+    body = re.sub(r'^(?:我们|咱们)|的|了|一共|总共|大概', '', body)
     if len(periods) > 1:
         body = re.sub(rf'^{_JOIN}+|{_JOIN}+$', '', body)
     body = _TAIL.sub('', body)

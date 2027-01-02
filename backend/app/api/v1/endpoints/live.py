@@ -27,6 +27,7 @@ from app.integrations.ute_mall import ShopDatabaseError, ShopItemNotFoundError
 from app.services.auth import verify_seller
 from app.services.business_advisor import planning_request
 from app.services.chat_dispatch import listing_request
+from app.services.chat_language import plan_in_language
 from app.services.conversation_state import ensure_conversation_open
 from app.services.conversations import has_product_reference
 from app.services.live_actions import LiveActions
@@ -69,7 +70,7 @@ Khi người bán hỏi về shop, dùng inspect_shop để lấy số liệu, t
 
 Khi người bán muốn làm một việc, giúp họ đi tiếp từ chỗ đang dở. Dùng prepare_listing cho thông tin đăng hàng, prepare_order cho thay đổi đơn, và prepare_chat_request khi cần soạn nội dung, lên kế hoạch, tính giá, sửa hoặc xóa sản phẩm. Giữ lời người bán khi họ đọc tiêu đề hoặc mô tả nguyên văn. Nếu cần ảnh, chỉ họ dùng nút Thêm ảnh trong Live.
 
-Khi có bản xem trước, nói rõ việc sắp làm và đọc cụm xác nhận từ kết quả công cụ. Chờ người bán xác nhận ở lượt sau rồi mới gọi confirm_action. Báo kết quả theo trạng thái công cụ trả về.'''
+Khi có bản xem trước, nói rõ việc sắp làm và đọc cụm xác nhận từ kết quả công cụ. Đọc đủ tên hàng hoặc mã đơn, giá, tồn kho, số ảnh và trạng thái có trong review, kể cả khi vừa nhắc tới, để người bán kiểm tra trước khi đồng ý. Chờ người bán xác nhận ở lượt sau rồi mới gọi confirm_action. Báo kết quả theo trạng thái công cụ trả về.'''
 
 SESSION_LANGUAGE = {
     'vi': ('Nói tiếng Việt như người thật đang ngồi cạnh, xưng mình và gọi người bán là bạn. '
@@ -83,6 +84,7 @@ SESSION_LANGUAGE = {
     'en': ('Speak natural English like a friendly colleague sitting beside the seller. Sound warm, lively and full-voiced to the end of each sentence. '
            'Let your pitch and pace move with the meaning: stress figures and key words, lift your voice on questions, settle it at the end. '
            'Sound a little brighter for good news and calm for problems. Slow down for amounts and approvals. Never read in a flat, even tone. '
+           'Before asking for approval, say the item name with every price, stock count and photo count in the review, even if you just heard them. '
            'The photo button is called Add photos. Use “confirm publish”, “confirm product update”, '
            '“confirm order update”, “confirm draft cancellation”, “confirm product removal” and “confirm memory reset”. '
            'Read VND amounts as Vietnamese dong.'),
@@ -329,6 +331,7 @@ async def shop_result(socket, question, result, history):
     detailed = bool(summary and 'business_advisory' in result['facts'])
     if detailed and history.language != 'vi':
         summary = strategy_summary(result['facts']['business_advisory'], language=history.language)
+        result = {**result, 'answer': await plan_in_language(socket.app.state.ai_provider, result['answer'], history.language)}
     display = {'id': str(uuid4()), 'turn_id': history.turn_id, 'language': history.language, 'question': question,
                'answer': result['answer'], 'report': result.get('report'), 'order_id': order_id}
     if summary:
@@ -783,6 +786,9 @@ async def forward_response(socket, upstream, token, history, traffic, actions):
             complete_by = None
         if content.get('interrupted'):
             await release_output(discard=True)
+            if traffic.get('awaiting_turn') and not traffic.get('capturing'):
+                # A checked reply replaces the one being spoken. Its caption starts over.
+                history.assistant = ''
             await socket.send_json({'type': 'interrupted'})
             first_audio_at = None
             tool_seconds = 0.0

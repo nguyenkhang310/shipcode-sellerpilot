@@ -1,5 +1,7 @@
 import re
 import unicodedata
+from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import date, timedelta
 
 from app.ai.contracts import ParsedCommand
@@ -33,6 +35,16 @@ SHORT_SKU_RE = re.compile(r"\b([a-z]{1,12}[-_]?\d{2,})\b", re.IGNORECASE)
 _NOT_SKU = frozenset(('nao', 'nay', 'do', 'trong', 'theo', 'cho', 'hay', 'hot', 'cua', 'la', 'khong', 'con', 'dang',
                       'sap', 'het', 'gan', 'ban', 'gi', 'co', 'va', 'voi', 'nhe', 'thi', 'kia', 'moi', 'can', 'tot', 'kho'))
 LONG_NUMERIC_SKU_RE = re.compile(r"\b(\d{8,30})\b")
+# "MUG-STONE" and "SP-000001-97EB" look like ordinary words or a shorter code,
+# so they only count once the shop is known to sell them.
+JOINED_CODE_RE = re.compile(r"(?<![\w.-])[a-z0-9]+(?:[-_.][a-z0-9]+)+(?![\w-])", re.IGNORECASE)
+_shop_codes: ContextVar[frozenset[str]] = ContextVar('shop_codes', default=frozenset())
+
+
+def note_shop_codes(message: str, sold: Callable[[str], bool]) -> None:
+    """Remember which codes in this request belong to the seller's own products."""
+    found = {match.group().lower() for match in JOINED_CODE_RE.finditer(unicodedata.normalize('NFKC', message))}
+    _shop_codes.set(frozenset(code for code in sorted(found)[:10] if sold(code)))
 
 
 def normalize_text(message: str) -> str:
@@ -117,6 +129,10 @@ def parse_fallback(message: str, *, today: date) -> ParsedCommand:
 
 
 def extract_sku(text: str) -> str | None:
+    if codes := _shop_codes.get():
+        for match in JOINED_CODE_RE.finditer(text):
+            if match.group().lower() in codes:
+                return match.group().upper()
     for pattern in (EXPLICIT_SKU_RE, SHORT_SKU_RE, LONG_NUMERIC_SKU_RE):
         for match in pattern.finditer(text):
             if match.group(1).lower() not in _NOT_SKU:

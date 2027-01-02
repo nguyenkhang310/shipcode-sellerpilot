@@ -18,8 +18,9 @@ from app.schemas.chat import ChatRequest
 from app.schemas.order_management import OrderUpdate
 from app.services.advisor import forget_memory, is_forget_request
 from app.services.auth import verify_seller
+from app.services.chat_language import plan_in_language
 from app.services.conversation_state import ensure_conversation_open
-from app.services.conversations import recent_runs
+from app.services.conversations import foreign_price_change, name_to_sku, recent_runs
 from app.services.live_language import (
     APPROVALS, REJECTIONS, copy_choice, listing_opening, say, spoken_listing_name, spoken_words,
 )
@@ -58,6 +59,10 @@ class LiveActions:
     def say(self, vi, en, zh):
         return say(self.history.language, vi, en, zh)
 
+    def amount(self, value):
+        grouped = f'{value:,}'
+        return grouped.replace(',', '.') if self.history.language == 'vi' else grouped
+
     def authenticate(self, session):
         verify_seller(self.shop, session, self.history.token)
         ensure_conversation_open(session, self.tenant, self.history.conversation_id)
@@ -85,11 +90,11 @@ class LiveActions:
         await self.socket.send_json({'type': 'draft', 'draft': jsonable_encoder(draft), 'language': self.history.language})
         if draft and draft['status'] == 'ready' and not offer_copy:
             self.pending = Review('publish', draft,
-                self.say(f"Mình chuẩn bị đăng {draft['name']}, giá {draft['price_vnd']} đồng, "
+                self.say(f"Mình chuẩn bị đăng {draft['name']}, giá {self.amount(draft['price_vnd'])} đồng, "
                          f"tồn kho {draft['stock']}, có {draft['image_count']} ảnh. Bạn nói «xác nhận đăng» để mình đăng ngay.",
-                         f"Ready to list {draft['name']} at {draft['price_vnd']} VND, with {draft['stock']} in stock and "
-                         f"{draft['image_count']} photos. Say “confirm publish” to list it.",
-                         f"准备发布{draft['name']}，价格{draft['price_vnd']}越南盾，库存{draft['stock']}件，有{draft['image_count']}张照片。"
+                         f"Ready to list {draft['name']} at {self.amount(draft['price_vnd'])} VND, with {draft['stock']} in stock and "
+                         f"{draft['image_count']} photo{'' if draft['image_count'] == 1 else 's'}. Say “confirm publish” to list it.",
+                         f"准备发布{draft['name']}，价格{self.amount(draft['price_vnd'])}越南盾，库存{draft['stock']}件，有{draft['image_count']}张照片。"
                          "请说“确认发布”，我就上架。"))
         return self.pending.message if self.pending and self.pending.kind == 'publish' else None
 
@@ -226,16 +231,19 @@ class LiveActions:
         with self.state.session_factory() as session:
             self.authenticate(session)
         await self.clear_review()
+        message = ((await run_in_threadpool(foreign_price_change, self.shop, self.history.user) if self.history.language != 'vi' else None)
+                   or await run_in_threadpool(name_to_sku, self.shop, message, self.history.user, today=datetime.now(self.shop.timezone).date()))
         request = ChatRequest(message=message[:4000], conversation_id=UUID(self.history.conversation_id), request_id=uuid4())
-        key = self.manager.submit(request, self.shop, review_only=True)
+        key = self.manager.submit(request, self.shop, review_only=True, copy_language=self.history.language)
         await self.manager.wait(key)
         data = self.manager.result(key).data.model_dump()
         self.history.delegated = data['run_id']
         draft = data.get('product_draft')
         if brief := data['facts'].get('business_advisory'):
             summary = strategy_summary(brief, language=self.history.language)
+            plan = await plan_in_language(self.state.ai_provider, data['answer'], self.history.language)
             display = {'id': str(uuid4()), 'turn_id': self.history.turn_id, 'language': self.history.language,
-                       'question': message, 'answer': data['answer'], 'report': data.get('report'),
+                       'question': message, 'answer': plan, 'report': data.get('report'),
                        'order_id': None, 'spoken_summary': summary}
             self.history.result(display, data['facts'])
             await self.socket.send_json({'type': 'shop_result', **display})
@@ -253,11 +261,11 @@ class LiveActions:
             review_message = self.pending.message
         if (price := data.get('proposal')) and price['status'] == 'pending':
             self.pending = Review('price', price, self.say(
-                f"Đổi giá {price['product_name']}, mã {price['sku']}, từ {price['old_price_vnd']} thành {price['new_price_vnd']} đồng. "
+                f"Đổi giá {price['product_name']}, mã {price['sku']}, từ {self.amount(price['old_price_vnd'])} thành {self.amount(price['new_price_vnd'])} đồng. "
                 "Bạn nói «xác nhận cập nhật sản phẩm» để lưu.",
-                f"Change the price of {price['product_name']}, SKU {price['sku']}, from {price['old_price_vnd']} to "
-                f"{price['new_price_vnd']} VND. Say “confirm product update” to save it.",
-                f"把{price['product_name']}（SKU {price['sku']}）的价格从{price['old_price_vnd']}改为{price['new_price_vnd']}越南盾。"
+                f"Change the price of {price['product_name']}, SKU {price['sku']}, from {self.amount(price['old_price_vnd'])} to "
+                f"{self.amount(price['new_price_vnd'])} VND. Say “confirm product update” to save it.",
+                f"把{price['product_name']}（SKU {price['sku']}）的价格从{self.amount(price['old_price_vnd'])}改为{self.amount(price['new_price_vnd'])}越南盾。"
                 "请说“确认更新商品”来保存。"))
             review_message = self.pending.message
         if (edit := data.get('product_edit_proposal')) and edit['status'] == 'pending':
@@ -297,7 +305,7 @@ class LiveActions:
         labels = ', '.join(missing[field] for field in draft['missing_fields'] if field in missing)
         return review or self.say(f"Mình đã lưu {draft['image_count']} ảnh trong bản nháp. "
                                   f"Phần còn thiếu: {labels}. Chỉ hỏi dữ kiện cần thiết tiếp theo.",
-                                  f"I saved {draft['image_count']} photos in the draft. "
+                                  f"I saved {draft['image_count']} photo{'' if draft['image_count'] == 1 else 's'} in the draft. "
                                   f"Ask for the next missing field in English. Missing fields: {labels}.",
                                   f"草稿里已保存{draft['image_count']}张照片。请用中文询问下一项缺少的信息。还缺：{labels}。"), photos
 

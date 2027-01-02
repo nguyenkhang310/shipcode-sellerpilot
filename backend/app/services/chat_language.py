@@ -17,7 +17,7 @@ from app.ai.contracts import AIProviderError
 from app.ai.quick_reads import foreign_sales_text, read_text
 from app.models.agent_run import AgentRun
 from app.services.ai.guardrails import detect_prompt_injection, refusal
-from app.services.conversations import recent_runs
+from app.services.conversations import foreign_price_change, name_to_sku, recent_runs
 from app.services.daily_plan import is_daily_request, plan_answer
 from app.services.live_language import spoken_language
 from app.services.live_shop import chinese_sales_answer, english_sales_answer
@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 TARGETS = {'vi': 'Vietnamese', 'en': 'English', 'zh': 'Simplified Chinese',
            'hk': 'Traditional Chinese as written in Hong Kong, also clear to readers in Taiwan'}
 TRANSLATION_SECONDS = 20
+PLAN_SECONDS = 9
 TODAY = 'Hôm nay shop có bao nhiêu đơn và giá trị đơn hàng bao nhiêu?'
 LOW_STOCK, STOCK, PRODUCTS = 'Những sản phẩm nào sắp hết hàng?', 'Kiểm tra tồn kho', 'Shop đang có những sản phẩm nào?'
 # Everyday questions are understood without an AI call, also when no provider is reachable.
@@ -75,6 +76,7 @@ def lost_facts(source, translated):
 def localized_numbers(text):
     """1.500.000 and 11,1% as English and Chinese readers write them."""
     text = re.sub(r'(?<=\d)\s?đ(?!\w)', '₫', text)
+    text = re.sub(r'(?<![\w.,/-])\d{4,}(?=\s?(?:₫|VND\b|dong\b|越南盾))', lambda match: f'{int(match[0]):,}', text)
     text = re.sub(r'(?<![\w.,/-])\d{1,3}(?:\.\d{3})+(?![\w/-]|[.,]\d)', lambda match: match[0].replace('.', ','), text)
     return re.sub(r'(?<![\w.,])(\d+),(\d{1,2})(?=\s?%)', r'\1.\2', text)
 
@@ -107,6 +109,17 @@ async def translate(provider, text, language, *, previous=None):
     except (AIProviderError, TimeoutError) as error:
         logger.warning('Translation unavailable: target=%s reason=%s', language, getattr(error, 'reason', 'timeout'))
     return None
+
+
+async def plan_in_language(provider, answer, language):
+    """A written plan for a Live seller. The voice waits for it, so a slow translation is given up."""
+    if language == 'vi' or not answer:
+        return answer
+    try:
+        return await asyncio.wait_for(translate(provider, answer, language), PLAN_SECONDS) or answer
+    except TimeoutError:
+        logger.warning('Live plan kept in Vietnamese: target=%s reason=timeout', language)
+        return answer
 
 
 def reply_language(payload):
@@ -142,10 +155,15 @@ async def shop_message(payload, language, provider, *, previous=None):
 async def shown_reply(data, language, provider, *, today):
     if data.provider == 'deterministic_parser':
         try:
-            if data.tool == 'get_shop_summary':
-                answer = (english_sales_answer if language == 'en' else chinese_sales_answer)(data.facts, today=today)
+            sales = data.facts if data.tool == 'get_shop_summary' else data.facts.get('sales')
+            if sales:
+                answer = (english_sales_answer if language == 'en' else chinese_sales_answer)(sales, today=today)
                 # Live reads the same sentence aloud and says the currency in words.
-                return written(language, re.sub(r'(?<=\d) ?(?:dong|越南盾)', '₫', answer))
+                sold = written(language, re.sub(r'(?<=\d) ?(?:dong|越南盾)', '₫', answer))
+                if data.tool == 'get_shop_summary':
+                    return sold
+                if stock := stock_answer(data.tool, data.facts, language):
+                    return f'{sold}\n\n{stock}'
             if data.tool == 'prepare_daily_plan':
                 return plan_answer(data.facts, language)
             if data.tool == 'refuse_instruction':
@@ -162,11 +180,13 @@ async def answer_in_language(payload, session, shop, provider, dispatch):
     if language == 'vi':
         return await dispatch(payload)
     last = recent_runs(session, shop, str(payload.conversation_id), limit=1) if payload.conversation_id else []
-    request = await shop_message(payload, language, provider, previous=last[-1].answer[:600] if last else None)
+    original = payload.display_text or payload.message
+    request = foreign_price_change(shop, original) or await shop_message(payload, language, provider, previous=last[-1].answer[:600] if last else None)
+    request = name_to_sku(shop, request, original, today=datetime.now(shop.timezone).date())
     result = await dispatch(payload.model_copy(update={'message': request}))
     data = result.data
     answer = await shown_reply(data, language, provider, today=datetime.now(shop.timezone).date())
-    shown = {'language': language, 'shown_message': payload.display_text or payload.message,
+    shown = {'language': language, 'shown_message': original,
              **({'shown_answer': answer} if answer else {})}
     data.facts = {**data.facts, **shown}
     if answer:

@@ -46,6 +46,26 @@ def test_copy_suggestions_are_scoped_and_short_text_waits_for_consent(tmp_path):
         assert 'Chỉ viết lại mô tả' in provider.calls[-1]['facts']['copy_instructions']
 
 
+asked = {'en': 'List the Ripple Ceramic Flower Vase at 450k, 30 in stock, and write the description for me',
+         'zh': '帮我上架这个陶瓷花瓶，价格45万，库存30，帮我写描述', 'hk': '幫我上架呢個陶瓷花瓶，價錢45萬，存貨30，幫我寫描述'}
+
+
+@pytest.mark.parametrize('language,copy_language', [('en', 'English'), ('zh', 'Simplified Chinese'),
+                                                    ('hk', 'Traditional Chinese'), ('vi', None), (None, None)])
+def test_the_listing_is_written_in_the_language_the_seller_uses(tmp_path, language, copy_language):
+    client, _, _ = make_client(tmp_path)
+    with client:
+        provider = client.app.state.ai_provider = SemanticProvider({
+            'name': 'Ripple Ceramic Flower Vase', 'description': 'A ribbed ceramic vase for dried or fresh stems.'})
+        data, _ = upload_and_reply(client)
+        response = client.post('/api/v1/chat', json={
+            'message': 'Đăng bán Ripple Ceramic Flower Vase, giá 450k, tồn kho 30, tự viết mô tả giúp mình',
+            'conversation_id': data['conversation_id'], 'language': language,
+            'display_text': asked.get(language)})
+        assert response.status_code == 200, response.text
+        assert provider.calls and provider.calls[-1]['facts']['copy_language'] == copy_language
+
+
 @pytest.mark.parametrize('message,expected', [
     ('Đăng bán Camera 4K, tồn kho 10', None),
     ('Giá của nó chưa chốt. Màn hình 4K, còn 20 cái', None),

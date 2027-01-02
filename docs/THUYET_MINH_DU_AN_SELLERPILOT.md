@@ -60,7 +60,7 @@
 | 2 | Trần Công Thạch | HCMUTE | Kỹ thuật dữ liệu | Kiểm thử hệ thống AI |
 | 3 | Lê Minh Hoàng | HCMUTE | Kỹ thuật dữ liệu | Thiết kế hệ thống, extension |
 | 4 | Phạm Thế Quân | HCMUTE | Kỹ thuật dữ liệu | Tìm kiếm, thu thập dữ liệu |
-| 5 | Huỳnh Cao Trung Đức | HCMUTE | Kỹ thuật dữ liệu | Tìm kiếm, thu thập dữ liệu |
+| 5 | Huỳnh Trung Nghĩa | HCMUTE | Kỹ thuật dữ liệu | Tìm kiếm, thu thập dữ liệu |
 
 **Danh sách người hướng dẫn:** `[Nhóm bổ sung họ tên, đơn vị công tác, vai trò và nhiệm vụ hướng dẫn; nếu chưa có phải ghi đúng trạng thái thực tế]`.
 
@@ -808,7 +808,7 @@ Danh sách và vai trò gốc do nhóm cung cấp; nhiệm vụ chi tiết dư�
 | Trần Công Thạch | Thiết kế tình huống, đánh giá AI và hồi quy | Bộ câu hỏi, lỗi có tái hiện, báo cáo chất lượng theo từng phiên bản |
 | Lê Minh Hoàng | Thiết kế hệ thống và extension, trải nghiệm trình duyệt | Adapter, kiểm tra form/nguồn dữ liệu, báo cáo tương thích và giới hạn |
 | Phạm Thế Quân | Nguồn dữ liệu, chuẩn hóa và khảo sát | Danh mục nguồn, bộ dữ liệu được phép dùng, biên bản nhu cầu người bán |
-| Huỳnh Cao Trung Đức | Thu thập/đối soát dữ liệu và tình huống | Kiểm tra dữ liệu, ví dụ theo ngành, hỗ trợ pilot và phản hồi |
+| Huỳnh Trung Nghĩa | Thu thập/đối soát dữ liệu và tình huống | Kiểm tra dữ liệu, ví dụ theo ngành, hỗ trợ pilot và phản hồi |
 
 Không mặc định cả năm thành viên đã cam kết toàn thời gian. Cần bổ sung lịch tham gia, người thay thế mỗi vai trò và cách phê duyệt chi phí. Trước pilot thu phí cần có người chịu trách nhiệm hỗ trợ/sự cố ngoài thời gian học.
 

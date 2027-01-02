@@ -39,6 +39,7 @@ SELLER_WRITES_COPY = 'Giữ nguyên tiêu đề và để mình tự viết mô 
 ACTIVE_STATUSES = ("collecting", "ready")
 LISTING_PROMPT = (Path(__file__).resolve().parents[1] / 'ai' / 'prompts' / 'listing.md').read_text(encoding='utf-8')
 logger = logging.getLogger(__name__)
+COPY_LANGUAGES = {'en': 'English', 'zh': 'Simplified Chinese', 'hk': 'Traditional Chinese'}
 
 
 class ProductDraftError(ValueError):
@@ -634,6 +635,8 @@ async def _compose_product_copy(session, ai_provider, draft, categories, upload_
         'price_vnd': draft.price_vnd, 'stock': draft.stock,
         'copy_instructions': draft.copy_instructions,
         'copy_targets': sorted(copy_fields),
+        # The request may reach this step in Vietnamese after the seller asked in another language.
+        'copy_language': COPY_LANGUAGES.get(session.info.get('copy_language')),
         'allowed_categories': categories,
         'current_message': message,
         'last_question': runs[-1].answer if runs else None,

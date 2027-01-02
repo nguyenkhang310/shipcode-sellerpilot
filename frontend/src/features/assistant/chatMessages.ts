@@ -58,6 +58,16 @@ function reportKey(report: ChatReport) {
     report.charts.map(chart => [chart.title, chart.kind, chart.unit]), report.table?.title]);
 }
 
+const DATES = /\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: \d{4})?|(?:\d{4}年)?\d{1,2}月(?:\d{1,2}日)?/gi;
+/** Every amount and count in a text, however its thousands are separated. Dates are often said in other words. */
+const figures = (text: string) => new Set((text.replace(DATES, ' ').match(/\d+(?:[.,]\d+)*/g) ?? []).map(value => value.replace(/[.,]/g, '')));
+
+/** Whether the words that were spoken carry every figure of the checked answer. */
+function saysTheSame(spoken: string, checked: string) {
+  const heard = figures(spoken), wanted = [...figures(checked)];
+  return wanted.length > 0 && wanted.every(value => heard.has(value));
+}
+
 export function assistantContent(message: Message) {
   const response = message.response;
   const results = message.liveResults ?? liveShopResults(response);
@@ -76,15 +86,21 @@ export function assistantContent(message: Message) {
   const detailed = results.filter(result => result.spoken_summary && !result.sales_context)
     .map(result => assistantText(result.answer))
     .filter(answer => answer.trim() && answer.trim() !== message.text.trim());
-  const verifiedSales = summaryResult?.spoken_summary ? assistantText(summaryResult.answer).trim() : '';
-  const originalText = verifiedSales || message.text.trim() || assistantText(results[0]?.answer ?? '').trim();
+  const checkedSales = summaryResult?.spoken_summary ? assistantText(summaryResult.answer).trim() : '';
+  const written = message.text.trim(), known = checkedSales || assistantText(results[0]?.answer ?? '').trim();
+  // While the assistant speaks, its words appear as they are heard. The checked answer replaces them only
+  // when the voice left out or changed a figure, so nothing is rewritten under the reader's eyes.
+  const speaking = Boolean(message.livePending && results.length);
+  const verifiedSales = speaking || saysTheSame(written, checkedSales) ? '' : checkedSales;
+  const originalText = verifiedSales || written || (speaking ? '' : known);
+  const expected = speaking ? assistantText((summaryResult ?? results[0])?.spoken_summary ?? '').trim() || known : '';
   const preferences = response?.facts?.seller_preferences as { response_style?: string } | undefined;
   const knownSummary = summaryResult || (response?.tool === 'get_shop_summary' && response.provider === 'deterministic_parser');
-  const compactSummary = !verifiedSales && knownSummary && reports.size === 1 && !sales?.sales_metric && !sales?.compare_yesterday
+  const compactSummary = !checkedSales && !(speaking && !written) && knownSummary && reports.size === 1 && !sales?.sales_metric && !sales?.compare_yesterday
     && !detailed.length && !preferences?.response_style;
   const spoken = summaryResult?.language ?? response?.facts?.live_language ?? response?.facts?.language;
   const text = compactSummary ? REPORT_INTRO[isAppLanguage(spoken) ? spoken : 'vi'] : originalText;
-  return { text, originalText, details: [...new Set(detailed.filter(answer => answer.trim() !== originalText))],
+  return { text, originalText, expected, details: [...new Set(detailed.filter(answer => answer.trim() !== originalText))],
     reports: [...reports.values()], results };
 }
 

@@ -93,12 +93,12 @@ def test_other_answers_are_translated(client):
 
 
 def test_a_translation_that_changes_a_price_is_retried_then_dropped(client):
-    provider = client.app.state.ai_provider = Translator([
-        'Đổi giá SKU P001 thành 200000', 'New price: 250,000₫ for P001.', 'New price: 20,000₫ for P001.'])
+    # The request itself is read by rules, so only its answer is translated.
+    provider = client.app.state.ai_provider = Translator(['New price: 250,000₫ for P001.', 'New price: 20,000₫ for P001.'])
     data = ask(client, 'Please change the price of P001 to 200000', 'en')
     assert data['proposal']['new_price_vnd'] == 200000 and data['proposal']['status'] == 'pending'
     assert 'shown_answer' not in data['facts'] and 'P001' in data['answer']
-    assert len(provider.calls) == 3 and '250000' in provider.calls[2][2]
+    assert len(provider.calls) == 2 and '250000' in provider.calls[1][2]
 
 
 def test_unreachable_translation_still_answers(client):
@@ -209,3 +209,8 @@ def test_suggested_questions_are_known_in_every_language():
                              ('What products does the shop have?', '店铺现在有哪些商品？'),
                              ('How many orders did the shop get today, and what is the order value?', '今天店铺有多少订单，订单金额是多少？')):
         assert known_question(english, 'en') == known_question(chinese, 'zh') == known_question(traditional(chinese), 'hk') is not None
+
+
+def test_amounts_are_grouped_even_when_the_model_wrote_bare_digits():
+    assert localized_numbers('**203930000₫**, 151 orders, SKU 20260001') == '**203,930,000₫**, 151 orders, SKU 20260001'
+    assert localized_numbers('Tổng 1.500.000đ') == 'Tổng 1,500,000₫'

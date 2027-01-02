@@ -14,6 +14,7 @@ from app.ai.contracts import (
 from app.ai.fallback import parse_fallback
 from app.models.action import ActionProposal
 from app.models.agent_run import AgentRun
+from app.services.conversations import foreign_price_change
 
 EVALUATION_CASES = json.loads(
     (Path(__file__).with_name("fixtures") / "intent_cases.json")
@@ -238,3 +239,65 @@ def test_chat_records_invalid_ai_response_fallback(client):
     assert data["provider"] == "deterministic_parser"
     assert data["fallback_reason"] == "invalid_response"
     assert data["facts"]["sku"] == "A001"
+
+
+@pytest.mark.parametrize(('sku', 'message'), [
+    ('MUG-STONE', 'Đổi giá MUG-STONE thành 120.000đ'),
+    ('MUG-STONE', 'Đổi giá của mã mug-stone lên 120k'),
+    ('SP-000001-97EB', 'Đổi giá SP-000001-97EB thành 120.000đ'),
+    ('AURA-H1', 'Đổi giá AURA-H1 thành 120.000đ'),
+    ('MUG-STONE', 'Đổi giá Áo khoác dù thành 120.000đ'),
+    ('MUG-STONE', 'Đổi giá cái áo khoác thành 120.000đ'),
+])
+def test_price_change_finds_a_code_or_full_name_of_the_shop(client, shop_db_path, sku, message):
+    with sqlite3.connect(shop_db_path) as connection:
+        product_id = connection.execute("SELECT product_id FROM product_variant WHERE sku='A001'").fetchone()[0]
+        connection.execute("DELETE FROM product_variant WHERE product_id=?", (product_id,))
+        connection.execute("UPDATE product SET sku=?, name='Áo khoác dù' WHERE id=?", (sku, product_id))
+    data = client.post('/api/v1/chat', json={'message': message}).json()['data']
+    assert data['proposal']['sku'] == sku
+    assert data['proposal']['new_price_vnd'] == 120_000
+    assert data['proposal']['status'] == 'pending'
+
+
+def test_price_change_asks_when_a_name_fits_two_products(client, shop_db_path):
+    with sqlite3.connect(shop_db_path) as connection:
+        connection.execute("UPDATE product SET name='Áo thun cổ tim' WHERE id=2")
+    data = client.post('/api/v1/chat', json={'message': 'Đổi giá cái áo thun thành 120.000đ'}).json()['data']
+    assert data['proposal'] is None
+    assert data['facts']['missing_fields'] == ['sku']
+
+
+def test_ordinary_hyphenated_words_are_not_product_codes(client):
+    data = client.post('/api/v1/chat', json={'message': 'Đổi giá T-shirt thành 120.000đ'}).json()['data']
+    assert data['proposal'] is None
+    assert data['facts']['missing_fields'] == ['sku']
+
+
+@pytest.mark.parametrize('message', [
+    'Hôm nay bán được bao nhiêu và món nào sắp hết hàng?',
+    'How are sales today, and which products are running low?',
+])
+def test_sales_and_low_stock_asked_together_use_the_shop_records(client, shop_db_path, message):
+    with sqlite3.connect(shop_db_path) as connection:
+        connection.execute("UPDATE product_variant SET stock=2 WHERE sku='A001'")
+    today = client.post('/api/v1/chat', json={'message': 'Hôm nay bán được bao nhiêu?'}).json()['data']
+    data = client.post('/api/v1/chat', json={'message': message}).json()['data']
+    assert data['tool'] == 'get_low_stock' and data['provider'] == 'deterministic_parser'
+    assert today['answer'] in data['answer'] and 'A001' in data['answer']
+    assert data['facts']['sales']['order_count'] == today['facts']['order_count']
+
+
+@pytest.mark.parametrize(('message', 'expected'), [
+    ("Change the sneaker's price to 240,000.", 'Đổi giá SKU P002 thành 240000đ'),
+    ('Set the Runner Sneaker 75 to 1,590,000', 'Đổi giá SKU P002 thành 1590000đ'),
+    ('Lower the price of P002 to 99k', 'Đổi giá SKU P002 thành 99000đ'),
+    ('將 Runner Sneaker 嘅價錢改做 240,000', 'Đổi giá SKU P002 thành 240000đ'),
+    ('Set the sneaker stock to 2000', None), ("Don't change the sneaker price to 240,000", None),
+    ('Should I change the sneaker price to 240,000?', None), ('Change the price to 240,000', None),
+    ('Lower the sneaker price to 20%', None),
+])
+def test_price_change_is_read_in_the_sellers_language(client, shop_db_path, message, expected):
+    with sqlite3.connect(shop_db_path) as connection:
+        connection.execute("UPDATE product SET name='Runner Sneaker 75' WHERE id=2")
+    assert foreign_price_change(client.app.state.shop_repository, message) == expected

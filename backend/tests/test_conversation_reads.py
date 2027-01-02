@@ -173,13 +173,19 @@ def test_known_question_does_not_change_draft_and_live_uses_spoken_scope(live_sh
     ('What was the total order value in the last seven days?', 'en', 'order_value', '1,340,000 dong'),
     ('How many units did we sell today?', 'en', 'units', 'sold 5 units'),
     ('How many orders were delivered yesterday?', 'en', 'delivered', '1 order placed in the shop was delivered'),
+    ('How many orders did we get today, and what are they worth?', 'en', None, '2 valid orders worth 440,000 dong'),
+    ('How are sales today?', 'en', None, '2 valid orders worth 440,000 dong'),
+    ('How much money did we make today?', 'en', 'order_value', '440,000 dong'),
+    ('今天店里有多少订单？一共多少钱？', 'zh', None, '有2个有效订单，总额440,000越南盾'),
+    ('我哋今日賣咗幾多錢？', 'hk', 'order_value', '440,000越南盾'),
+    ('今日間舖有幾多張單，總共幾多錢？', 'hk', None, '有2個有效訂單，總額440,000越南盾'),
 ])
 def test_live_answers_a_specific_metric_from_shared_shop_facts(live_shop_data, speech, language, metric, expected):
     app = live_shop_data.app.state
     with app.session_factory() as session:
         spoken = inspect_shop(session, app.shop_repository, 'Thống kê tháng trước', speech,
                               language=language, sales_only=True)
-    assert spoken['sales_context']['sales_metric'] == metric
+    assert spoken['sales_context'].get('sales_metric') == metric
     assert expected in spoken['answer']
 
 

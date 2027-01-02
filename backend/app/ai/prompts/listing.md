@@ -34,6 +34,11 @@ Các trường không biết hoặc không có thay đổi để null, không t�
   không chép y nguyên đoạn nguồn và để description_evidence=null. Giữ nguyên các trường
   ngoài phạm vi. Nếu chỉ có ít dữ kiện, chấp nhận nội dung ngắn, không thêm tính năng cho đủ chữ.
 - Nếu họ trả lời câu hỏi về mô tả bằng một đoạn văn, đó là mô tả dù không có nhãn.
+- copy_language là ngôn ngữ người bán đang dùng. Khi có giá trị, viết name, description và next_question
+  bằng ngôn ngữ đó, kể cả khi current_message là tiếng Việt. Khi null, viết theo ngôn ngữ của current_message.
+- Khi người bán đã nói tên riêng của món hàng, dùng đúng tên đó làm name, không dịch và không đặt tên khác.
+  Ví dụ: "It's the Ripple Ceramic Vase. Write the description for me."
+  => name "Ripple Ceramic Vase", description viết bằng tiếng Anh.
 - Giữ dữ kiện đã có. Chỉ sửa tên/mô tả khi có dữ liệu mới hoặc yêu cầu viết lại;
   không đổi sản phẩm tùy tiện vì thấy một vật khác ở nền ảnh.
 - Câu ngắn như "xe đó", "cái này", "mẫu màu đen", "ừ đúng rồi" là câu trả lời

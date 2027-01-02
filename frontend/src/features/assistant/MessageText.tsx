@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeProvider';
 import { messageBlocks } from './messageBlocks';
@@ -20,3 +20,14 @@ export const MessageText = memo(function MessageText({ text: source }: { text: s
     : <Text selectable key={index} accessibilityRole={block.kind === 'heading' ? 'header' : undefined}
       style={[ui.markdown, block.kind === 'heading' && { fontWeight: '700', marginTop: index ? 6 : 0 }]}>{inline(block.text)}</Text>)}</View>;
 });
+
+/** Words written as they are spoken. Their room is kept from the start, so what follows does not move. */
+export function SpokenText({ text, expected }: { text: string; expected: string }) {
+  const [room, setRoom] = useState(0);
+  return <View style={{ minHeight: room }}>
+    <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
+      onLayout={event => setRoom(Math.ceil(event.nativeEvent.layout.height))}
+      style={{ position: 'absolute', left: 0, right: 0, opacity: 0 }}><MessageText text={expected} /></View>
+    {text ? <MessageText text={text} /> : null}
+  </View>;
+}

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.models.chat_request import ChatRequestRecord
 from app.schemas.chat import ChatResponse
 from app.services.chat_dispatch import dispatch_chat
-from app.services.chat_language import answer_in_language
+from app.services.chat_language import answer_in_language, reply_language
 from app.services.ai.guardrails import GuardedProvider
 from app.services.conversation_state import ensure_conversation_open
 from app.ai.text import assistant_text
@@ -62,7 +62,7 @@ class ChatRequestManager:
                 row.updated_at = datetime.utcnow()
             session.commit()
 
-    def submit(self, payload, shop, *, review_only=False):
+    def submit(self, payload, shop, *, review_only=False, copy_language=None):
         key = request_key(shop, payload.request_id or uuid4())
         self.ensure_conversation_available(key[0], payload.conversation_id)
         fingerprint = hashlib.sha256(json.dumps(
@@ -98,7 +98,8 @@ class ChatRequestManager:
                 return key
         resolved = payload.model_copy(update={'conversation_id': conversation_id})
         self.conversations[conversation] = key
-        self.tasks[key] = asyncio.create_task(self._run(key, resolved, shop, review_only=review_only))
+        self.tasks[key] = asyncio.create_task(self._run(key, resolved, shop, review_only=review_only,
+                                                       copy_language=copy_language or reply_language(payload)))
         return key
 
     def ensure_conversation_available(self, tenant, conversation_id):
@@ -112,7 +113,7 @@ class ChatRequestManager:
             raise HTTPException(409, detail={'code': 'conversation_busy',
                 'message': 'Hội thoại đang xử lý. Hãy chờ hoặc dừng phản hồi trước khi đổi bản nháp.'})
 
-    async def _run(self, key, payload, shop, *, review_only=False):
+    async def _run(self, key, payload, shop, *, review_only=False, copy_language='vi'):
         queued_at = perf_counter()
         try:
             async with asyncio.timeout(300):
@@ -124,6 +125,7 @@ class ChatRequestManager:
                     with ChatTransaction(bind=bind, expire_on_commit=False, autoflush=False) as session:
                         session.info['defer_advisor_writes'] = True
                         session.info['review_only'] = review_only
+                        session.info['copy_language'] = copy_language
                         provider = GuardedProvider(self.provider())
                         async with AsyncExitStack() as scope:
                             generation_scope = getattr(provider, 'generation_scope', None)

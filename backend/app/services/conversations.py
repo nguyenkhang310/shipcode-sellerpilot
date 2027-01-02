@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from sqlalchemy import select
 
-from app.ai.fallback import extract_sku, normalize_text, price_change
+from app.ai.fallback import extract_sku, normalize_text, note_shop_codes, parse_fallback, price_change
 from app.ai.contracts import ParsedCommand
 from app.ai.context import bounded_history
 from app.ai.quick_reads import foreign_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
@@ -12,6 +12,7 @@ from app.ai.text import assistant_text
 from app.ai.money import money_mentions
 from app.ai.small_talk import social_reply
 from app.ai.money import plain
+from app.integrations.management import products
 from app.integrations.ute_mall import ShopItemNotFoundError
 from app.models.action import ActionProposal
 from app.models.agent_run import AgentRun
@@ -96,6 +97,76 @@ def conversation_product(session, shop, conversation_id, runs, since=None, *, pu
                                   'category': draft.category_name, 'selling_price_vnd': draft.price_vnd,
                                   'stock': draft.stock, 'published': False}}
     return {}
+
+
+def note_products(shop, message):
+    note_shop_codes(message, lambda code: product_by_sku(shop, code).get('found') is not False)
+
+
+_COMMON_WORDS = frozenset(('the', 'and', 'for', 'price', 'change', 'set', 'update', 'product', 'item', 'new', 'from', 'with', 'doi', 'gia', 'ban',
+                           'thanh', 'cho', 'cua', 'san', 'pham', 'mon', 'hang', 'sua', 'cap', 'nhat', 'len', 'xuong', 'tang', 'giam', 'them', 'bot',
+                           'moi', 'den', 'toi', 'cai', 'chiec', 'mau', 'sku', 'shop', 'dong', 'vnd'))
+
+
+def _words(text):
+    return re.findall(r'\w+', plain(text))
+
+
+def named_product(shop, text):
+    """(product, its whole name was written), or (None, False) when no single product fits the words."""
+    said = _words(text)
+    line = f" {' '.join(said)} "
+    items = [(item, _words(item['name'])) for item in products(shop, limit=1000)['items']]
+    whole = [(item, words) for item, words in items if words and f" {' '.join(words)} " in line]
+    if whole:
+        # "Stoneware Mug Set" also contains "Stoneware Mug": the longer name is the one meant.
+        longest = max(len(words) for _, words in whole)
+        whole = [item for item, words in whole if len(words) == longest]
+        return (whole[0], True) if len(whole) == 1 else (None, False)
+    useful = {word for word in said if len(word) > 2 and not word.isdigit()} - _COMMON_WORDS
+    scores = [(len(useful & set(words)), item) for item, words in items]
+    best = max((score for score, _ in scores), default=0)
+    found = [item for score, item in scores if score == best]
+    return (found[0], False) if best and len(found) == 1 else (None, False)
+
+
+_SET_TO = re.compile(r"\b(?:change|set|update|make|adjust|raise|increase|lower|reduce|drop|cut)\b.{2,90}?\bto\s+(?:VND\s*)?(?P<price>\d[\d.,]*)\s*(?P<unit>k)?\s*(?:vnd|dong|đồng|₫|đ)?\s*[.!]*$"
+                     r"|(?:改|调|調|设|設|定|降|升|加|减|減)(?:做|为|為|成|到|至)\s*(?P<han>\d[\d.,]*)\s*(?:越南盾|盾|元|vnd|₫)?\s*[。.！!]*$", re.I)
+_NOT_A_PRICE = re.compile(r"\b(?:stock|quantity|units?|pieces|name|title|don't|do not|not|never|should|if)\b|库存|庫存|数量|數量|名|不要|別|别|唔好", re.I)
+
+
+def foreign_price_change(shop, text):
+    """The Vietnamese request for "Change the mug's price to 240,000", or None when anything is unclear."""
+    match = _SET_TO.search(text.strip())
+    if not match or _NOT_A_PRICE.search(text):
+        return None
+    digits = (match['price'] or match['han']).rstrip('.,')
+    if not re.fullmatch(r'\d+|\d{1,3}(?:[.,]\d{3})+', digits):
+        return None
+    price = int(re.sub(r'\D', '', digits)) * (1000 if match['unit'] else 1)
+    if price < 1000:
+        return None
+    note_products(shop, text)
+    sku = extract_sku(normalize_text(text[:match.start('price') if match['price'] else match.start('han')]))
+    if not sku and (item := named_product(shop, text)[0]):
+        sku = item['sku']
+    return f'Đổi giá SKU {sku} thành {price}đ' if sku else None
+
+
+def name_to_sku(shop, message, original='', *, today):
+    """Add the SKU to a price change that names its product. The seller still confirms the exact item."""
+    note_products(shop, message)
+    command = parse_fallback(message, today=today)
+    if command.intent != 'change_price' or command.sku:
+        return message
+    for text in (message, original):
+        item, whole = named_product(shop, text)
+        if item and whole and text == message:
+            pattern = r'[\W_]+'.join(re.escape(word) for word in re.findall(r'\w+', item['name']))
+            return re.sub(rf'(?<!\w){pattern}(?!\w)', lambda _: f"SKU {item['sku']}", message, count=1, flags=re.I)
+        if item:
+            return f"{message}\nSKU {item['sku']}"
+    return message
 
 
 def product_by_sku(shop, sku):

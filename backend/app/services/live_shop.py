@@ -1,10 +1,13 @@
 """Read-only shop grounding for Gemini Live, using the same queries as chat."""
+import re
 from datetime import date, datetime, timedelta
 
 from app.ai.chinese import CHINESE, written
 from app.ai.contracts import ParsedCommand
 from app.ai.fallback import extract_sku, normalize_text, parse_fallback
-from app.ai.quick_reads import foreign_sales_text, quick_read, read_text, sales_metric_followup, sales_period_followup
+from app.ai.money import plain
+from app.ai.quick_reads import foreign_sales_text, quick_read, read_text, sales_and_low_stock, sales_metric_followup, sales_period_followup
+from app.integrations.business import business_snapshot
 from app.services.advisor import read_memory
 from app.services.business_advisor import attach_business_brief, planning_fallback, planning_request
 from app.services.chat import execute_command
@@ -12,11 +15,12 @@ from app.services.chat_reports import build_chat_report
 from app.services.marketplace_performance import EXPERIMENTS
 from app.services.conversations import (
     ASK_PRODUCT, contextual_read, conversation_memory, conversation_product, has_product_reference, history_messages,
-    refers_to_published_product,
+    note_products, refers_to_published_product,
 )
 from app.services.order_assistant import order_answer
 from app.services.daily_plan import morning_answer
 from app.services.seller_voice import summary_reply
+from app.services.stock_language import stock_answer
 
 
 def is_sales_question(message, *, timezone):
@@ -155,6 +159,64 @@ ENGLISH_PERIOD_MESSAGES = {
 }
 
 
+_BEST_SELLER = re.compile(
+    r'\b(?:nao|gi|top \d+)\b.{0,40}\bban (?:chay|nhieu|tot)\b|\bban (?:chay|nhieu|tot) nhat\b|\b(?:san pham|mon|hang) ban chay\b|'
+    r'\bbest[- ]?sell(?:er|ers|ing)\b|\b(?:selling|sells|sold) (?:the )?(?:best|most)\b|\btop[- ]sell(?:er|ers|ing)\b')
+# Advice about selling more, and periods that the ranking cannot read, keep their own answers.
+_NOT_A_RANKING = re.compile(
+    r'\b(?:lam sao|the nao|nen|ke hoach|chien luoc|phan tich|tang|video|clip|tik ?tok|quang cao|khuyen mai|vi sao|tai sao|goi y|tu van|'
+    r'day hang|kich ban|ngay nao|gio|buoi|khach|day of|(?:which|what) day|customers?|hom qua|hom kia|truoc|nam|thang \d+|ngay \d+|\d+/\d+|sku|how|why|plan|should|advertis\w*|promot\w*|'
+    r'yesterday|last (?:week|month|year)|year|january|february|march|april|june|july|august|september|october|november|december)\b')
+
+
+def best_seller_days(*requests, today):
+    """How far back a plain "which product sells best" question looks, or None for any other request."""
+    texts = [plain(request).lower() for request in requests if request]
+    if not any(_BEST_SELLER.search(text) for text in texts) or any(_NOT_A_RANKING.search(text) for text in texts):
+        return None
+    text = ' '.join(texts)
+    if days := re.search(r'\b(\d{1,3}) (?:ngay|days?)\b', text):
+        return int(days[1]) if 1 <= int(days[1]) <= 30 else None
+    if re.search(r'\b(?:hom nay|today)\b', text):
+        return 1
+    if re.search(r'\b(?:thang nay|this month)\b', text):
+        return min(today.day, 30)
+    return 30 if re.search(r'\b(?:thang|month)\b', text) else 7
+
+
+def best_seller_answer(snapshot, *, language='vi'):
+    start = date.fromisoformat(snapshot['period']['from_date'])
+    end = date.fromisoformat(snapshot['period']['to_date'])
+    one_day = start == end
+    ranked = snapshot['period_top_products'][:3] if snapshot['attribution']['available'] else []
+    names = [item['name'] for item in ranked]
+    if language in CHINESE:
+        period = '今天' if one_day else f'{start.month}月{start.day}日到{end.month}月{end.day}日'
+        if not ranked:
+            return written(language, f'{period}的订单没有记录商品，暂时排不出销量。')
+        answer = f"{period}，{names[0]}卖得最好，售出{ranked[0]['units_sold']:,}件。"
+        if ranked[1:]:
+            answer += '其次是' + '和'.join(f"{item['name']}（{item['units_sold']:,}件）" for item in ranked[1:]) + '。'
+        return written(language, answer, keep=tuple(names))
+    if language == 'en':
+        period = 'Today' if one_day else f'From {start:%d %b} to {end:%d %b %Y}'
+        if not ranked:
+            return f'{period}, the orders don’t list any products, so I can’t rank them yet.'
+        count = ranked[0]['units_sold']
+        answer = f"{period}, {names[0]} sold best with {count:,} {'unit' if count == 1 else 'units'}."
+        if ranked[1:]:
+            answer += ' Next: ' + ' and '.join(f"{item['name']} with {item['units_sold']:,}" for item in ranked[1:]) + '.'
+        return answer
+    period = 'Hôm nay' if one_day else f'Từ {start:%d/%m} đến {end:%d/%m/%Y}'
+    if not ranked:
+        return f'{period}, các đơn chưa ghi sản phẩm nên mình chưa xếp hạng được.'
+    units = lambda item: f"{item['units_sold']:,}".replace(',', '.')
+    answer = f'{period}, {names[0]} bán chạy nhất với {units(ranked[0])} chiếc.'
+    if ranked[1:]:
+        answer += ' Tiếp theo là ' + ' và '.join(f"{item['name']} ({units(item)} chiếc)" for item in ranked[1:]) + '.'
+    return answer
+
+
 def strategy_summary(brief, *, language='vi'):
     if language in CHINESE:
         focus = (brief.get('focus_product') or {}).get('name')
@@ -178,8 +240,28 @@ def strategy_summary(brief, *, language='vi'):
     return (action + ' Mình để phần chi tiết trong cuộc trò chuyện để bạn xem lại.').strip()
 
 
+def sales_with_low_stock(session, shop, sales_question, *, language):
+    sales = inspect_shop(session, shop, sales_question, sales_question, language=language)
+    stock = execute_command(session, shop, ParsedCommand(intent='inventory_query', inventory_scope='low_stock'))
+    if not sales or 'sales_context' not in sales:
+        return None
+    low = stock['answer'] if language == 'vi' else stock_answer(stock['tool'], stock['facts'], language) or stock['answer']
+    items = [{key: item[key] for key in ('sku', 'product_name', 'stock')} for item in stock['facts']['items'][:5]]
+    # Without `sales_context`: the app would show the sales card in place of these words.
+    del sales['sales_context']
+    return {**sales, 'answer': f"{sales['answer']}\n\n{low}", 'spoken_summary': None,
+            'facts': {**sales['facts'], 'low_stock': {**stock['facts'], 'items': items}},
+            'report': build_chat_report(stock['tool'], stock['facts']) or sales['report']}
+
+
 def inspect_shop(session, shop, question, spoken='', *, conversation_id=None, sales_only=False, language='vi'):
     today = datetime.now(shop.timezone).date()
+    if not sales_only:
+        for text in (spoken, question):
+            if (sales := sales_and_low_stock(text, today=today)) and (
+                    both := sales_with_low_stock(session, shop, sales, language=language)):
+                return both
+    note_products(shop, f'{question} {spoken}')
     # A complete spoken read carries the seller's actual date, SKU and stock
     # threshold. The Live model's tool description can paraphrase those slots.
     runs, since = conversation_memory(session, shop, conversation_id)
@@ -193,6 +275,13 @@ def inspect_shop(session, shop, question, spoken='', *, conversation_id=None, sa
             direct = ParsedCommand(intent='shop_summary', **period)
     if sales_only and (not direct or direct.intent != 'shop_summary'):
         return None
+    if not direct and (days := best_seller_days(spoken, question, today=today)):
+        snapshot = business_snapshot(shop, days)
+        return {'answer': best_seller_answer(snapshot, language=language),
+                'facts': {'period': snapshot['period'], 'best_sellers': [
+                    {key: item[key] for key in ('sku', 'name', 'units_sold', 'available_stock')}
+                    for item in snapshot['period_top_products'][:3]]},
+                'report': build_chat_report('get_shop_insights', {'business_analysis': snapshot})}
     command = direct or parse_fallback(question, today=today)
     order = None if direct or command.intent == 'shop_summary' else order_answer(shop, question, runs)
     if order is not None:
