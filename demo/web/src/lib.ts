@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 export type Left = { chat: number; photo: number; live_seconds: number };
 export type Session = { token: string; room: string; join: string; left: Left };
@@ -32,17 +33,17 @@ async function post<T>(path: string, body?: unknown, token?: string): Promise<T>
   return data;
 }
 
-let current: Promise<Session> | null = null;
+let current: Promise<Session> | null = null, opened: Session | null = null;
 /** One private sample shop for this browser. The phone is only shown once it exists. */
 export function openSession(again = false) {
   if (!current || again) {
     current = post<Session>('/demo/session');
-    current.catch(() => { current = null; });
+    current.then(value => { opened = value; }, () => { current = opened = null; });
   }
   return current;
 }
 export function useSession() {
-  const [session, setSession] = useState<Session | null>(null), [error, setError] = useState('');
+  const [session, setSession] = useState<Session | null>(opened), [error, setError] = useState('');
   useEffect(() => {
     let active = true;
     openSession().then(value => { if (active) setSession(value); }, (failure: Error) => { if (active) setError(failure.message); });
@@ -70,22 +71,52 @@ export async function resetShop() {
 
 /** Links inside the portal change the page without loading it again. */
 const PAGES = ['/', '/phone', '/live', '/store', '/side-panel', '/agent', '/projects', '/originality', '/evidence', '/film'];
+const SHOP_PAGES = ['/phone', '/live', '/store'];
+/** The app's files are fetched while the visitor is still reading, so the phone opens at once. */
+async function warmUp() {
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const html = await fetch('/app').then(response => response.text()).catch(() => '');
+  for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) document.head.append(Object.assign(document.createElement('link'), { rel: 'prefetch', as: 'script', href: src }));
+}
+/** Shows the next page with a short move: forward from the right, back from the left. */
+function turn(update: () => void, back: boolean) {
+  const view = document as Document & { startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  // The browser stops drawing until the update returns, so the update must not wait for a frame.
+  const apply = () => flushSync(update);
+  if (!view.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return apply();
+  document.documentElement.dataset.turn = back ? 'back' : 'on';
+  const { ready, finished } = view.startViewTransition(apply);
+  ready.catch(() => { /* A newer click took over. */ }); finished.catch(() => { /* Same. */ });
+}
 export function usePage() {
   const [page, setPage] = useState(location.pathname);
   useEffect(() => {
-    const show = () => { setPage(location.pathname); };
-    const follow = (event: MouseEvent) => {
+    history.scrollRestoration = 'manual';
+    let depth = (history.state as { depth?: number } | null)?.depth ?? 0;
+    const inside = (event: Event) => {
       const link = (event.target as Element).closest?.('a');
-      if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || link.target || link.hasAttribute('download')
-        || link.origin !== location.origin || !PAGES.includes(link.pathname) || link.hash) return;
-      event.preventDefault();
-      const go = () => { history.pushState(null, '', link.href); show(); scrollTo(0, 0); };
-      const view = document as Document & { startViewTransition?: (update: () => void) => unknown };
-      if (view.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.startViewTransition(() => new Promise<void>(done => { go(); requestAnimationFrame(() => done()); }));
-      else go();
+      return link && !link.target && !link.hasAttribute('download') && link.origin === location.origin && PAGES.includes(link.pathname) && !link.hash ? link : null;
     };
-    addEventListener('popstate', show); document.addEventListener('click', follow);
-    return () => { removeEventListener('popstate', show); document.removeEventListener('click', follow); };
+    const follow = (event: MouseEvent) => {
+      const link = inside(event);
+      if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      if (link.pathname === location.pathname) return scrollTo({ top: 0, behavior: 'smooth' });
+      const home = link.pathname === '/';
+      history.replaceState({ depth, y: scrollY }, '');
+      turn(() => { history.pushState({ depth: ++depth, y: 0 }, '', link.href); setPage(location.pathname); scrollTo(0, 0); }, home);
+    };
+    const show = (event: PopStateEvent) => {
+      const state = (event.state ?? {}) as { depth?: number; y?: number }, next = state.depth ?? 0;
+      turn(() => { setPage(location.pathname); }, next < depth);
+      depth = next;
+      requestAnimationFrame(() => scrollTo(0, state.y ?? 0));
+    };
+    // Pointing at a page that needs a shop is enough to start preparing it.
+    const prepare = (event: PointerEvent) => { const link = inside(event); if (link && SHOP_PAGES.includes(link.pathname)) openSession().catch(() => { /* The page itself says why. */ }); };
+    const idle = setTimeout(() => void warmUp(), 1200);
+    addEventListener('popstate', show); document.addEventListener('click', follow); document.addEventListener('pointerover', prepare);
+    return () => { clearTimeout(idle); removeEventListener('popstate', show); document.removeEventListener('click', follow); document.removeEventListener('pointerover', prepare); };
   }, []);
   return page;
 }

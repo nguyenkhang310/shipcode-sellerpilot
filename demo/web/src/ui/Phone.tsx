@@ -35,16 +35,18 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
   const [seen, setSeen] = useState({ seller: true, store: false }), [version, setVersion] = useState(0);
   const ready = useRef(false), queue = useRef<Message[]>([]), frame = useRef<HTMLIFrameElement>(null);
   const listeners = useRef({ onState, onReady }); listeners.current = { onState, onReady };
-  const now = useClock(), pull = useMotionValue(0);
+  const now = useClock(), pull = useMotionValue(0), press = useMotionValue(1);
   const scale = useTransform(pull, [0, 420], [1, .6]), radius = useTransform(pull, [0, 120], [0, 46]), lift = useTransform(pull, [0, 420], [0, -130]);
 
   const open = useCallback((name: AppName) => { setLocked(false); setSeen(value => ({ ...value, [name]: true })); setApp(name); }, []);
   const home = useCallback(() => { setLocked(false); setApp(null); }, []);
   const send = useCallback((message: Message) => {
     open('seller');
+    // A short nudge, so every tap beside the phone is seen to arrive.
+    press.set(.972); void animate(press, 1, { type: 'spring', stiffness: 420, damping: 17 });
     if (ready.current) frame.current?.contentWindow?.postMessage(message, location.origin);
     else queue.current.push(message);
-  }, [open]);
+  }, [open, press]);
   useImperativeHandle(ref, () => ({ send, open, home, lock: () => setLocked(true), reload: () => { ready.current = false; setVersion(value => value + 1); } }), [send, open, home]);
   // The home screen is seen for a moment, then the app opens the way it does on a real phone.
   useEffect(() => { const timer = setTimeout(() => setApp(value => value ?? 'seller'), 650); return () => clearTimeout(timer); }, []);
@@ -71,7 +73,7 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
     animate: app === name ? { scale: 1, opacity: 1, borderRadius: 0 } : { scale: .15, opacity: 0, borderRadius: 120 },
     transition: { ...spring, opacity: { duration: app === name ? .14 : .24, delay: app === name ? 0 : .08 } },
   });
-  return <div className="ph-fit" style={{ width: OUTER.w * zoom, height: OUTER.h * zoom }}>
+  return <motion.div className="ph-fit" style={{ width: OUTER.w * zoom, height: OUTER.h * zoom, scale: press }}>
     <div className="ph" style={{ width: OUTER.w, height: OUTER.h, transform: `scale(${zoom})` }}>
       <i className="ph-key" style={{ top: 138, height: 32 }} /><i className="ph-key" style={{ top: 196, height: 62 }} /><i className="ph-key" style={{ top: 272, height: 62 }} />
       <button type="button" className="ph-power" aria-label={locked ? 'Unlock the phone' : 'Lock the phone'} onClick={() => setLocked(value => !value)} />
@@ -101,14 +103,15 @@ export const Phone = forwardRef<PhoneApi, { zoom: number; path: string; waiting?
           onPanEnd={(_event, info) => { if (-info.offset.y > 90 || info.velocity.y < -420) { home(); setTimeout(() => pull.set(0), 320); } else void animate(pull, 0, spring); }}><i /></motion.button> : null}
       </div>
     </div>
-  </div>;
+  </motion.div>;
 });
 
 /** Fits the phone in the space the window leaves for it. */
 export function usePhoneZoom(space: number, max = 1) {
-  const [zoom, setZoom] = useState(.8);
+  const size = () => Math.min(max, Math.max(.58, (innerHeight - space) / OUTER.h));
+  const [zoom, setZoom] = useState(size);
   useEffect(() => {
-    const fit = () => setZoom(Math.min(max, Math.max(.58, (innerHeight - space) / OUTER.h)));
+    const fit = () => setZoom(size());
     fit(); addEventListener('resize', fit);
     return () => removeEventListener('resize', fit);
   }, [space, max]);
