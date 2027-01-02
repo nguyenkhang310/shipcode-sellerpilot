@@ -51,19 +51,18 @@ export function Evidence() {
     setAt(-1); setWhen(new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }));
   };
   const passed = rows.filter(row => row.ok).length;
-  return <Sheet title={<>Do not take <em>our word</em></>} lead="Run the check yourself." next={['/phone', 'Back to the app']}>
+  return <Sheet title={<>Do not take <em>our word</em></>} next={['/phone', 'Back to the app']}>
     <section className="check"><div className="check-head"><button type="button" className="pill pill-orange pill-big" disabled={at >= 0} onClick={() => void check()}>{at >= 0 ? `Checking ${at + 1} of ${CHECKS.length}` : when ? 'Run it again' : 'Run the check now'}</button>
-      <p aria-live="polite">{when ? <><b>{passed} of {CHECKS.length} passed</b> {when}</> : 'Six live requests'}</p></div>
+      <p aria-live="polite">{when ? <><b>{passed} of {CHECKS.length} passed</b> {when}</> : null}</p></div>
       <div className="scroll"><table><thead><tr><th>Request</th><th>It should be</th><th>What came back</th><th className="num">Time</th></tr></thead><tbody>{rows.map((row, index) => <tr key={row.name} data-now={index === at}>
         <td>{row.name}</td><td>{row.expects}</td><td>{row.ok === undefined ? index === at ? 'Working…' : '' : <><b data-ok={row.ok}>{row.ok ? 'Pass' : 'Fail'}</b> {row.got}</>}</td><td className="num">{row.ms ? time(row.ms) : ''}</td></tr>)}</tbody></table></div></section>
-    <section className="split"><h2 className="display">1,373 tests,<br /><em>all passing</em></h2><div><dl className="tests">{TESTS.map(([name, count, command]) => <div key={name}><dt>{name}</dt><dd><b>{count.toLocaleString('en-US')}</b><code>{command}</code></dd></div>)}</dl><p className="text">Run on 2 January 2027.</p></div></section>
+    <section className="split"><h2 className="display">1,373 tests,<br /><em>all passing</em></h2><div><dl className="tests">{TESTS.map(([name, count, command]) => <div key={name}><dt>{name}</dt><dd><b>{count.toLocaleString('en-US')}</b><code>{command}</code></dd></div>)}</dl></div></section>
     <section className="split"><h2 className="display">Answer <em>times</em></h2><div><div className="bench" role="img" aria-label="Answer times of 20 requests. Twelve direct questions took 7 to 52 milliseconds, eight AI requests took 1.1 to 2.8 seconds.">{BENCH.map(([name, ms, ai]) => <div key={name} data-ai={ai}><span>{name}</span><i><b style={{ width: `${Math.max(.6, ms / 28.09)}%` }} /></i><em>{time(ms)}</em></div>)}</div>
-      <p className="text">20 of 20 completed. Median 12 ms without AI, 1.7 s with AI. One local run, 21 November 2026.</p><p><a className="pill pill-line" href="/ui/files/benchmark-2026-11-21.json" download>Download the raw results (JSON)</a></p></div></section>
-    <section className="split"><h2 className="display">A seller’s <em>first look</em></h2><div className="text"><p>A phone-accessories seller liked the AI writing and listing from a photo, and agreed to try it in a real shop.</p>
-      <p>One interview so far. Next: a four-week pilot with 5 to 10 shops.</p></div></section>
+      <p className="text">20 of 20 completed, 21 November 2026</p><p><a className="pill pill-line" href="/ui/files/benchmark-2026-11-21.json" download>Download the raw results (JSON)</a></p></div></section>
+    <section className="split"><h2 className="display">A seller’s <em>first look</em></h2><div className="text"><p>A phone-accessories seller liked the AI writing and listing from a photo, and agreed to try it in a real shop.</p></div></section>
     <section className="split"><h2 className="display">Repeat it <em>at home</em></h2><div>
       <pre>{`git clone ${REPO}.git\ncd shipcode-sellerpilot && npm ci\ncp .env.example .env      # add your own Gemini key\nnpm run demo              # app, API and test shop\nnpm run ai:benchmark      # the timing run above\nPYTHONPATH=backend backend/.venv/bin/pytest backend/tests`}</pre>
-      <ul className="files"><li><Out href={REPO}>Source code</Out>Everything, including this demo</li><li><Out href={REPO + '/tree/main/backend/app/ai/prompts'}>Prompts</Out>Every AI task</li>
-        <li><a className="out" href="/ui/files/sellerpilot-agent-workflow.json" download>Agent configuration</a>Tools, permissions and flow, JSON</li><li><Out href="/ui/files/SellerPilot-Proposal.pdf">Proposal</Out>30 pages, PDF</li><li><Out href={REPO + '/blob/main/docs/security-audit/REPORT.md'}>Security review</Out>Checks and limits, in Vietnamese</li></ul></div></section>
+      <ul className="files"><li><Out href={REPO}>Source code</Out></li><li><Out href={REPO + '/tree/main/backend/app/ai/prompts'}>Prompts</Out></li>
+        <li><a className="out" href="/ui/files/sellerpilot-agent-workflow.json" download>Agent configuration</a></li><li><Out href="/ui/files/SellerPilot-Proposal.pdf">Proposal</Out></li><li><Out href={REPO + '/blob/main/docs/security-audit/REPORT.md'}>Security review</Out></li></ul></div></section>
   </Sheet>;
 }

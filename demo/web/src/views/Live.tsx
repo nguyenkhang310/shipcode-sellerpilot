@@ -18,13 +18,12 @@ export function Live() {
   return <div className="night"><Header /><main className="stage">
     <section className="stage-side">
       <h1 className="display">Say it,<br /><em>then say yes</em></h1>
-      <p className="lead">Just talk. Before anything changes, it waits for your yes.</p>
       {narrow ? null : <div className="segments" role="group" aria-label="Language">{LANGUAGES.map(([code, name]) =>
         <button key={code} type="button" disabled={!state || talking} aria-pressed={language === code} onClick={() => phone.current?.send({ sellerpilot: 'language', language: code })}>{name}</button>)}</div>}
       <ul className="say" lang={language === 'hk' ? 'zh-HK' : language}>{SAY[language].map(line => <li key={line}>{line}</li>)}</ul>
       {narrow ? <a className="pill pill-orange pill-big" href="/app?tab=assistant">Open the app, then tap the wave</a>
         : <button type="button" className="pill pill-orange pill-big" disabled={!state || talking} onClick={() => phone.current?.send({ sellerpilot: 'live' })}>{talking ? 'You are live' : 'Start talking'}</button>}
-      <p className="fine">Needs your microphone. Up to four minutes a call. Speech is processed by Google Gemini.</p>
+      <p className="fine">Speech is processed by Google Gemini.</p>
     </section>
     {narrow ? null : <section className="stage-phone"><img className="halo" src="/ui/media/live-aurora.webp" alt="" />
       {session ? <Phone ref={phone} zoom={zoom} path="/app?frame=phone&tab=assistant" onState={setState} /> : <p className="stage-wait" style={{ height: 880 * zoom }}>{error || 'Setting up your shop…'}</p>}</section>}

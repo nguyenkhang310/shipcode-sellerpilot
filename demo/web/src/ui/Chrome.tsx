@@ -18,14 +18,14 @@ export function Header({ home = false }: { home?: boolean }) {
 export function Footer() {
   return <footer className="foot">
     <p><b>Team ShipCODE</b>Bùi Nguyễn Nguyên Khang, Trần Công Thạch, Lê Minh Hoàng, Phạm Thế Quân, Huỳnh Trung Nghĩa. HCMC University of Technology and Engineering, Vietnam.</p>
-    <p>All shop data is made up, and your demo shop is deleted after you leave. Not affiliated with Shopee, TikTok Shop or Google.</p>
+    <p>Sample data only. Not affiliated with Shopee, TikTok Shop or Google.</p>
   </footer>;
 }
 
-/** Title, one sentence, then the content. Every supporting page starts the same way. */
-export function Sheet({ title, lead, next, children }: { title: ReactNode; lead?: string; next: [string, string]; children: ReactNode }) {
+/** Title, then the content. Every supporting page starts the same way. */
+export function Sheet({ title, next, children }: { title: ReactNode; next: [string, string]; children: ReactNode }) {
   return <><Header /><main className="sheet">
-    <div className="sheet-head"><h1 className="display">{title}</h1>{lead ? <p className="lead">{lead}</p> : null}</div>
+    <div className="sheet-head"><h1 className="display">{title}</h1></div>
     {children}
     <a className="next" href={next[0]}><span>Next</span><b className="display">{next[1]}</b><ArrowRight width={34} height={34} /></a>
   </main><Footer /></>;

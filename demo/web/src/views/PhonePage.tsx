@@ -11,13 +11,13 @@ import { Qr } from '../ui/Qr';
 import { resetShop, useNarrow, useSession } from '../lib';
 
 export const LANGUAGES: [string, string][] = [['en', 'English'], ['hk', '繁體中文'], ['zh', '简体中文'], ['vi', 'Tiếng Việt']];
-const TRY: [string, string, (phone: PhoneApi) => void][] = [
-  ['See today’s work', 'Sales, orders and stock', phone => phone.send({ sellerpilot: 'tab', tab: 'home' })],
-  ['Ask about the shop', '“Which products are running low?”', phone => phone.send({ sellerpilot: 'ask', text: 'Which products are running low?' })],
-  ['Sell from a photo', 'Press send, then publish', phone => phone.send({ sellerpilot: 'photo', uri: '/ui/samples/vase.jpg', text: 'List this vase for 450,000, 30 in stock' })],
-  ['Change a price', 'It waits for your yes', phone => phone.send({ sellerpilot: 'ask', text: 'Change the price of MUG-STONE to 240,000' })],
-  ['Plan the week', 'What to push, day by day', phone => phone.send({ sellerpilot: 'ask', text: 'Plan the next 7 days for my shop' })],
-  ['Buy as a customer', 'Order in the store, then open SellerPilot', phone => phone.open('store')],
+const TRY: [string, (phone: PhoneApi) => void][] = [
+  ['See today’s work', phone => phone.send({ sellerpilot: 'tab', tab: 'home' })],
+  ['Ask about the shop', phone => phone.send({ sellerpilot: 'ask', text: 'Which products are running low?' })],
+  ['Sell from a photo', phone => phone.send({ sellerpilot: 'photo', uri: '/ui/samples/vase.jpg', text: 'List this vase for 450,000, 30 in stock' })],
+  ['Change a price', phone => phone.send({ sellerpilot: 'ask', text: 'Change the price of MUG-STONE to 240,000' })],
+  ['Plan the week', phone => phone.send({ sellerpilot: 'ask', text: 'Plan the next 7 days for my shop' })],
+  ['Buy as a customer', phone => phone.open('store')],
 ];
 
 export function PhonePage() {
@@ -34,9 +34,9 @@ export function PhonePage() {
       <h1 className="display">The app,<br /><em>ready to use</em></h1>
       <div className="segments" role="group" aria-label="Language of the app">{LANGUAGES.map(([code, name]) =>
         <button key={code} type="button" lang={code === 'hk' ? 'zh-HK' : code} disabled={!state} aria-pressed={state?.language === code} onClick={() => phone.current?.send({ sellerpilot: 'language', language: code })}>{name}</button>)}</div>
-      <ol className="try">{TRY.map(([name, note, act], index) => <li key={name}><button type="button" data-chosen={chosen === index} disabled={!session} onClick={() => { setChosen(index); act(phone.current!); }}>
-        <strong>{name}</strong><span>{note}</span><ChevronRight width={15} height={15} /></button></li>)}</ol>
-      {session ? <div className="stage-qr"><Qr text={session.join} label="QR code that opens this shop on your phone" /><p><b>Use your own phone</b>Same shop, no install.</p></div> : null}
+      <ol className="try">{TRY.map(([name, act], index) => <li key={name}><button type="button" data-chosen={chosen === index} disabled={!session} onClick={() => { setChosen(index); act(phone.current!); }}>
+        <strong>{name}</strong><ChevronRight width={15} height={15} /></button></li>)}</ol>
+      {session ? <div className="stage-qr"><Qr text={session.join} label="QR code that opens this shop on your phone" /><p><b>Use your own phone</b></p></div> : null}
     </section>
     <section className="stage-phone"><i className="sun" />
       {session ? <Phone ref={phone} zoom={zoom} path="/app?frame=phone" onState={setState} /> : <p className="stage-wait" style={{ height: 880 * zoom }}>{error || 'Setting up your shop…'}</p>}
